@@ -84,6 +84,8 @@ section when the port is complete.
 - Read `DESIGN.md` before changing the frontend.
 - The design system (Cadence theme and ui-sdk components, described in `DESIGN.md`) is
   synced from the design-system repo with `pnpm sync`; never edit the synced folder.
+- The synced folder is `resources/js/design-system/`, theme CSS included: it stays one
+  folder under `js/` because the sync owns a single destination.
 - Import the synced design-system CSS first, then `palette.css` if any, then
   `app.css` last, so app rules win ties with the theme; prefer tokens and class selectors
   over `!important`. `app.css` keeps `@layer ui-sdk;` as its first statement. This app has no
