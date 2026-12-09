@@ -16,25 +16,12 @@ jobs:
     rust:
         name: Rust
         runs-on: ubuntu-latest
-        services:
-            postgres:
-                image: postgres:18-alpine
-                env:
-                    POSTGRES_PASSWORD: password
-                    POSTGRES_DB: laravel
-                ports:
-                    - 5432:5432
-                options: >-
-                    --health-cmd "pg_isready -U postgres"
-                    --health-interval 5s
-                    --health-timeout 5s
-                    --health-retries 10
         env:
             CARGO_TERM_COLOR: always
             CARGO_INCREMENTAL: 0
             # Override .cargo/config.toml's shared local build-dir for rust-cache...
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
-            DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+            DATABASE_URL: sqlite://storage/app/database.sqlite?mode=rwc&journal_mode=delete&busy_timeout=5000
         steps:
             - uses: actions/checkout@v7
 
@@ -61,19 +48,23 @@ jobs:
         steps:
             - uses: actions/checkout@v7
 
+            - uses: pnpm/action-setup@v6
+              with:
+                  version: '10.28.0'
+
             - uses: actions/setup-node@v7
               with:
                   node-version: 24
-                  cache: npm
+                  cache: pnpm
 
             - name: Install dependencies
-              run: npm ci
+              run: pnpm install --frozen-lockfile
 
             - name: Typecheck
-              run: npm run types:check
+              run: pnpm types:check
 
             - name: Lint and format
-              run: npm run check
+              run: pnpm check
 
             - name: Build assets
-              run: npm run build
+              run: pnpm build

@@ -18,16 +18,19 @@ section when the port is complete.
 
 ## Project Layout
 
-- `src/app.rs` — Application configuration (`Application::configure()`), migrations, auth, routing, and middleware.
-- `src/routes/` — Route definitions (`web.rs`, `api.rs`, `channels.rs`).
+- `src/app.rs` — Application configuration (`Application::configure()`), migrations, routing, and middleware.
+- `src/routes/` — Route definitions (`web.rs`, `api.rs`, and `health.rs`, which runs outside both groups).
 - `src/http/handlers/` — Request handlers organized by resource.
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
 - `src/console/` — Console commands.
-- `src/events/` & `src/listeners/` — Application events and listeners.
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia Svelte page components.
+- `resources/js/layouts/` — Page layouts (`AppLayout.svelte` wraps every page).
+- `resources/js/components/` — Shared Svelte components.
+- `resources/js/lib/` — Frontend helpers.
+- `resources/js/design-system/` — Synced design system; never edited by hand.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 - `extension/` — Chrome extension (WXT + Svelte 5), its own package.
   `extension/src/design-system/` is synced from the shared design system and is never
@@ -66,9 +69,11 @@ section when the port is complete.
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
 - Lint Rust: `cargo clippy --all-targets`
 - Format Rust: `cargo fmt`
-- Typecheck frontend: `npm run types:check`
-- Lint/format frontend: `npm run check` / `npm run check:fix`
-- Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
+- Run everything locally: `pnpm dev` (server, queue worker, Vite)
+- Typecheck frontend: `pnpm types:check`
+- Lint/format frontend: `pnpm check` / `pnpm check:fix`
+- Build frontend assets: `pnpm build`
+- The app uses pnpm; where the bundled skills or framework docs say `npm run <script>`, use `pnpm <script>`.
 - Extension: `just ext-install`, `just ext-dev`, `just ext-build`, `just ext-zip`.
 
 ## Conventions

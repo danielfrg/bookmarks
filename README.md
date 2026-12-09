@@ -101,15 +101,15 @@ All settings are environment variables.
 
 ## Development
 
-Requires Rust, Node.
+Requires Rust, Node, pnpm.
 
 ```sh
-npm install
-npm run dev          # app server, queue worker and Vite dev server
+pnpm install
+pnpm dev             # app server, queue worker and Vite dev server
 cargo test           # tests
 cargo clippy --all-targets
-npm run check        # frontend lint and format
-npm run types:check  # frontend type checks
+pnpm check           # frontend lint and format
+pnpm types:check     # frontend type checks
 ```
 
 The design system is synced from the shared design system and is never edited by hand.
@@ -117,6 +117,6 @@ The design system is synced from the shared design system and is never edited by
 ## Build
 
 ```sh
-npm run build        # frontend assets
+pnpm build           # frontend assets
 cargo build --release
 ```
