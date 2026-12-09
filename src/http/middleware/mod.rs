@@ -6,6 +6,12 @@ use laravel::prelude::*;
 pub use handle_inertia_requests::HandleInertiaRequests;
 
 #[middleware]
-pub async fn example_middleware(request: Request, next: Next) -> Response {
-    next.run(request).await
+pub async fn referrer_policy(request: Request, next: Next) -> Response {
+    let response = next.run(request).await;
+
+    if response.headers().contains_key("referrer-policy") {
+        return response;
+    }
+
+    response.with_header("referrer-policy", "no-referrer")
 }
