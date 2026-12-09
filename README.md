@@ -1,34 +1,122 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Bookmarks
 
-## About Laravel
+A bookmark manager.
 
-Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+- One Chrome extension saves the bookmark and a full-page archive
+  (SingleFile-style) as you see it.
+- Every archive gets a stored reader-text version, indexed for full-text search.
+- REST API and an MCP (`/mcp`) endpoint, so agents can search and read your bookmarks.
+- Single Go binary with the web UI embedded; SQLite database.
+- Inspired by [Linkding](https://linkding.link/) and basically a port from Python + Django to Go + Svelte (~10x less memory used!).
 
-- [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
-- Modern frontends in React or Vue with [Inertia](https://laravel.com/rust/docs/inertia).
-- Expressive [request validation](https://laravel.com/rust/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/rust/docs/migrations).
-- [Robust background job processing](https://laravel.com/rust/docs/queues).
-- [Concurrent task management](https://laravel.com/rust/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
+**Personal project**: This is completely vibe coded for my own personal use. I won't be accepting feature requests or PRs. You're welcome to fork it and make it your own.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+![Bookmarks](docs/screenshot.png)
 
-## Learning Laravel
+## Installation
 
-Laravel for Rust has extensive and thorough [documentation](https://laravel.com/rust/docs), making it a breeze to get started with the framework. If you're new to Laravel for Rust, start with the [installation guide](https://laravel.com/rust/docs/installation).
+### Docker
 
-## Code of Conduct
+```zsh
+docker run -it \
+  -p 127.0.0.1:8080:8080 \
+  -v bookmarks-data:/data \
+  -e BOOKMARKS_PUBLIC_URL=http://localhost:8080 \
+  ghcr.io/danielfrg/bookmarks:latest
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+- Open [http://localhost:8080](http://localhost:8080)
+- The SQLite database, previews and archives are stored in `/data`
+- The container runs as UID/GID 65532
 
-## Security Vulnerabilities
+Published images support Linux AMD64 and ARM64. `latest` tracks `main`.
 
-Please review [our security policy](https://github.com/laravel/rust/security/policy) on how to report security vulnerabilities.
+### Standalone
 
-## License
+Build the single binary with the frontend embedded (see [Build](#build)) and run it:
 
-Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```sh
+./bookmarks
+```
+
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080). Settings are environment variables, see
+[Configuration](#configuration).
+
+## Usage
+
+### Search syntax
+
+| Query | Meaning |
+| --- | --- |
+| `#tag` | Has the tag |
+| `!unread` | Unread bookmarks |
+| `!untagged` | Bookmarks without tags |
+| `!basic` | Basic captures (no full archive) |
+| `!noarchive` | Bookmarks with no archive at all |
+| `"exact phrase"` | Phrase match |
+| `foo and bar`, `foo or bar`, `not foo` | Boolean operators |
+
+### Keyboard shortcuts
+
+On the list, with no dialog open; `?` shows them in the app.
+
+| Key | Action |
+| --- | --- |
+| `n` | Add a bookmark |
+| `s` or `/` | Focus search |
+| `j` / `k` or `↓` / `↑` | Move the highlighted row |
+| `Enter` or `o` | Open the highlighted link in a new tab |
+| `v` | View details |
+| `e` | Edit |
+
+### API tokens
+
+Create API tokens in the web UI under **Settings → API**: give each app its own
+named token (the Chrome extension, an agent).
+
+### Endpoints
+
+- `/mcp`: MCP server (search and read bookmarks)
+- `/api/docs`: interactive API documentation (OpenAPI at `/api/openapi`)
+- `/healthz`, `/readyz`: health checks
+
+### Chrome extension
+
+The Chrome extension lives in `extension/`; see [extension/README.md](extension/README.md)
+to build it and load it unpacked.
+
+## Configuration
+
+All settings are environment variables.
+
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `BOOKMARKS_ADDR` | `127.0.0.1:8080` | Address to listen on |
+| `BOOKMARKS_DATA_DIR` | `./data` | Data directory; the database is `<DATA_DIR>/bookmarks.db` |
+| `BOOKMARKS_PUBLIC_URL` | `http://127.0.0.1:8080` | Public origin of the app (no path) |
+| `BOOKMARKS_MCP_ALLOWED_HOSTS` | unset | Extra comma-separated hostnames the MCP endpoint accepts (localhost is always allowed) |
+| `BOOKMARKS_MAX_UPLOAD_MB` | `100` | Maximum uncompressed archive size, in MB |
+| `BOOKMARKS_FAVICON_PROVIDER` | Google favicon service | Favicon URL template containing `{url}` |
+| `BOOKMARKS_ALLOW_PRIVATE_FETCH` | `false` | Let the server fetch private/loopback addresses |
+
+## Development
+
+Requires Rust, Node.
+
+```sh
+npm install
+npm run dev          # app server, queue worker and Vite dev server
+cargo test           # tests
+cargo clippy --all-targets
+npm run check        # frontend lint and format
+npm run types:check  # frontend type checks
+```
+
+The design system is synced from the shared design system and is never edited by hand.
+
+## Build
+
+```sh
+npm run build        # frontend assets
+cargo build --release
+```

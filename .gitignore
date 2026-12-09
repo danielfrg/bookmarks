@@ -18,3 +18,8 @@
 /storage/framework/sessions/
 /target
 Thumbs.db
+
+# Chrome extension
+/extension/node_modules
+/extension/.output/
+/extension/.wxt/

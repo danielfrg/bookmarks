@@ -1,6 +1,20 @@
-# Laravel for Rust Application
+# Agent Instructions
 
-This is a full-stack Laravel for Rust application with an Inertia + Svelte + TypeScript + Tailwind frontend.
+Bookmarks is a self-hosted, single-user bookmark manager.
+A full-stack Laravel for Rust application serves a REST API, an MCP endpoint, and an
+Inertia + Svelte 5 + TypeScript frontend backed by SQLite. A Chrome extension
+in `/extension` saves bookmarks and uploads full-page archives.
+
+Read `PRODUCT.md` for user intent and `DESIGN.md` before changing the frontend.
+The `README.md` and `justfile` are for humans: keep them current when changes are
+user facing, avoid big restructures.
+
+## Migration
+
+The app is being ported from a Go + Svelte implementation that still lives on the
+`main` branch (`cmd/`, `internal/`, `frontend/`). It is the reference for behavior:
+read it with `git show main:<path>` and port behavior, not structure. Remove this
+section when the port is complete.
 
 ## Project Layout
 
@@ -15,6 +29,36 @@ This is a full-stack Laravel for Rust application with an Inertia + Svelte + Typ
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia Svelte page components.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
+- `extension/` — Chrome extension (WXT + Svelte 5), its own package.
+  `extension/src/design-system/` is synced from the shared design system and is never
+  edited by hand (change it there and run its sync).
+
+### Vocabulary
+
+- **Archive**: a saved full-page file (single-file HTML, PDF, or upload). Each
+  has a source: `extension`, `server`, `upload`, or `import` (archives from a
+  one-time migration; nothing creates new ones). There is no "archived
+  bookmark" state; archive always means the file.
+- **Basic capture**: a `server`-source archive (server-side fetch, no JavaScript). A
+  bookmark with only basic captures shows a badge until the extension adds a full one.
+- **Reader text**: markdown extracted from the latest archive. Separate from
+  archives, stored, indexed, and re-extractable.
+
+## Behavior Invariants
+
+- Keep SQLite rollback journaling (no WAL); the database lives on NFS.
+- Keep queries portable and full-text search behind its own interface; Postgres
+  may replace SQLite later.
+- Routes: the REST API lives under `/api`, MCP at `/mcp`, files under `/archives`, `/favicons` and `/previews`, and health checks at `/healthz` and `/readyz`. The app pages are `/`, `/tags`, `/saved` and `/settings/{section}`; no catch-all, unknown paths are 404.
+- The web UI has no auth (it runs behind Cloudflare Access / internal network).
+  External API clients send an API token (`Bearer`/`Token`) created in Settings →
+  API; only its SHA-256 is stored and the plaintext is shown once. `/api/tokens`
+  is browser-only (bearer requests get 403). MCP is open on
+  its allowed hosts, but a token it is sent must verify.
+- MCP and the HTTP API share one service layer and validation.
+- Agents get reader text (paged markdown), never raw archive HTML.
+- Server-side fetches must block non-public addresses.
+- Archive files live on disk (gzipped) in the data directory, not in the database.
 
 ## Commands
 
@@ -25,6 +69,7 @@ This is a full-stack Laravel for Rust application with an Inertia + Svelte + Typ
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
+- Extension: `just ext-install`, `just ext-dev`, `just ext-build`, `just ext-zip`.
 
 ## Conventions
 
@@ -33,6 +78,16 @@ This is a full-stack Laravel for Rust application with an Inertia + Svelte + Typ
 - Keep handlers lean and resource-oriented, using standard CRUD actions (`index`, `show`, `create`, `store`, `edit`, `update`, `destroy`). When an operation doesn't fit those verbs, create a focused sub-resource handler module rather than adding custom verb functions to an existing resource.
 - Write expressive, direct, idiomatic Rust. Favor clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Use comments sparingly—only for a non-obvious *why*, never to narrate what the code does.
 - Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`app.get`, `app.post`, etc.) with subsystem fakes (`queue::fake`, `mail::fake`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
+
+## Frontend Conventions
+
+- Read `DESIGN.md` before changing the frontend.
+- The design system (Cadence theme and ui-sdk components, described in `DESIGN.md`) is
+  synced from the design-system repo with `pnpm sync`; never edit the synced folder.
+- Import the synced design-system CSS first, then `palette.css` if any, then
+  `app.css` last, so app rules win ties with the theme; prefer tokens and class selectors
+  over `!important`. `app.css` keeps `@layer ui-sdk;` as its first statement. This app has no
+  `palette.css`; the extension's `lib/boot.ts` follows the same order.
 
 ## Skills
 
