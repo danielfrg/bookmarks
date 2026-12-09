@@ -15,6 +15,7 @@
 /node_modules
 /public/build
 /public/hot
+/public/preferences.js
 /storage/framework/sessions/
 /target
 Thumbs.db

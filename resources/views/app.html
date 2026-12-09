@@ -2,14 +2,14 @@
 <html lang="en">
     <head>
         <meta charset="utf-8">
+        <script src="/preferences.js"></script>
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <link rel="preconnect" href="https://fonts.bunny.net">
-        <link rel="stylesheet" href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600|instrument-serif:400,400i">
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 
         {{ vite("resources/js/app.ts", "resources/js/pages/" ~ page.component ~ ".svelte") }}
         {{ inertia_head }}
     </head>
-    <body class="antialiased">
+    <body>
         {{ inertia }}
     </body>
 </html>

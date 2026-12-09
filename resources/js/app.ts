@@ -1,10 +1,14 @@
+import './design-system/theme/tokens.css';
+import './design-system/theme/components.css';
+import './design-system/custom/table/table.css';
+import './design-system/custom/theme-toggle/theme-toggle.css';
 import '../css/app.css';
 import { createInertiaApp, router } from '@inertiajs/svelte';
 
 void createInertiaApp({
     serverHead: true,
     progress: {
-        color: '#F53003',
+        color: 'var(--accent)',
     },
 });
 
