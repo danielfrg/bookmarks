@@ -1,66 +1,48 @@
-# Agent Instructions
+# Laravel for Rust Application
 
-Bookmarks is a self-hosted, single-user bookmark manager.
-One Go binary serves a Huma REST API, an MCP endpoint, and an embedded Svelte 5
-frontend backed by SQLite. A Chrome extension
-in `/extension` saves bookmarks and uploads full-page archives.
+This is a full-stack Laravel for Rust application with an Inertia + Svelte + TypeScript + Tailwind frontend.
 
-Read `PRODUCT.md` for user intent and `DESIGN.md` before changing the frontend.
-The `README.md` and `justfile` are for humans: keep them current when changes are
-user facing, avoid big restructures.
+## Project Layout
 
-## Architecture
+- `src/app.rs` — Application configuration (`Application::configure()`), migrations, auth, routing, and middleware.
+- `src/routes/` — Route definitions (`web.rs`, `api.rs`, `channels.rs`).
+- `src/http/handlers/` — Request handlers organized by resource.
+- `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
+- `src/models/` — Database models and factories.
+- `src/config/` — Application configuration structs.
+- `src/console/` — Console commands.
+- `src/events/` & `src/listeners/` — Application events and listeners.
+- `database/migrations/` — SQL migrations.
+- `resources/js/pages/` — Inertia Svelte page components.
+- `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
-- `frontend/src/design-system/` and `extension/src/design-system/` are synced from the shared design system and are never edited by hand (change it there and run its sync); the Cadence theme and the ui-sdk components are described in `DESIGN.md`.
-- Go in `/cmd` and `/internal`; TypeScript + Svelte 5 in `/frontend` (components in
-  `frontend/src/lib/components`); the extension (WXT + Svelte 5) in `/extension`.
+## Commands
 
-### Vocabulary
+- Run tests: `cargo test` (filter by name, e.g. `cargo test posts`)
+- Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
+- Lint Rust: `cargo clippy --all-targets`
+- Format Rust: `cargo fmt`
+- Typecheck frontend: `npm run types:check`
+- Lint/format frontend: `npm run check` / `npm run check:fix`
+- Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
 
-- **Archive**: a saved full-page file (single-file HTML, PDF, or upload). Each
-  has a source: `extension`, `server`, `upload`, or `import` (archives from a
-  one-time migration; nothing creates new ones). There is no "archived
-  bookmark" state; archive always means the file.
-- **Basic capture**: a `server`-source archive (Go fetch, no JavaScript). A
-  bookmark with only basic captures shows a badge until the extension adds a full one.
-- **Reader text**: markdown extracted from the latest archive. Separate from
-  archives, stored, indexed, and re-extractable.
+## Conventions
 
-## Behavior Invariants
+- Check the installed framework docs first. Never guess Laravel for Rust APIs from Laravel PHP or other Rust frameworks—use the `writing-laravel-rust-apps` skill to locate and read the exact Markdown docs for the installed `laravel-rust` version.
+- Check sibling files before adding new code and match the application's existing patterns. Be disciplined about creating new folders—organize cleanly by domain, keep a model's factory and policy in the same file as the model, and group small sets of events or listeners together rather than splitting every type into its own file.
+- Keep handlers lean and resource-oriented, using standard CRUD actions (`index`, `show`, `create`, `store`, `edit`, `update`, `destroy`). When an operation doesn't fit those verbs, create a focused sub-resource handler module rather than adding custom verb functions to an existing resource.
+- Write expressive, direct, idiomatic Rust. Favor clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Use comments sparingly—only for a non-obvious *why*, never to narrate what the code does.
+- Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`app.get`, `app.post`, etc.) with subsystem fakes (`queue::fake`, `mail::fake`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
 
-- Keep SQLite rollback journaling (no WAL); the database lives on NFS.
-- Keep SQL behind the store interface and full-text search behind its own
-  interface; Postgres may replace SQLite later.
-- Routes: the REST API lives under `/api`, MCP at `/mcp`, files under `/archives`, `/favicons` and `/previews`, built frontend assets under `/assets`, and health checks at `/healthz` and `/readyz`. The app pages are `/`, `/tags`, `/saved` and `/settings/{section}` (listed in `internal/httpapi/handler.go` and `frontend/src/lib/view.ts`); no SPA catch-all, unknown paths are 404.
-- The web UI has no auth (it runs behind Cloudflare Access / internal network).
-  External API clients send an API token (`Bearer`/`Token`) created in Settings →
-  API; only its SHA-256 is stored and the plaintext is shown once. `/api/tokens`
-  is browser-only (bearer requests get 403). MCP is open on
-  its allowed hosts, but a token it is sent must verify.
-- MCP and the HTTP API share one service layer and validation.
-- Agents get reader text (paged markdown), never raw archive HTML.
-- Server-side fetches must block non-public addresses.
-- Archive files live on disk (gzipped) in the data directory, not in the database.
+## Skills
 
-## Development
+Load the relevant skill under `.agents/skills/` when working on these areas:
 
-Requires Go, Node and pnpm; use the `just` recipes:
-
-- `just install`: install the frontend dependencies.
-- `just api`: Go API on `127.0.0.1:8080` (serves the frontend embedded by the last `just build`).
-- `just frontend`: Vite dev server with HMR on `127.0.0.1:5173`, proxies the API.
-- `just check`: gofmt, vet, race tests, oxfmt/oxlint, frontend tests and svelte-check.
-- `just build`: build the frontend, embed it and build the single binary.
-- `just run`: build, then run the binary.
-- `just image-check`: build the Docker image and run `scripts/container-smoke.sh` against it.
-- Extension: `just ext-install`, `just ext-dev`, `just ext-build`, `just ext-zip`.
-
-## Frontend Conventions
-
-- Read `DESIGN.md` before changing the frontend.
-- `frontend/src/design-system/` is synced from the design-system repo with `pnpm sync`; never edit it.
-- `main.ts` imports the synced design-system CSS first, then `palette.css` if any, then
-  `app.css` last, so app rules win ties with the theme; prefer tokens and class selectors
-  over `!important`. `app.css` keeps `@layer ui-sdk;` as its first statement. This app has no
-  `palette.css`; the extension's `lib/boot.ts` follows the same order.
-- Components live in `frontend/src/lib/components`; `App.svelte` stays at the top of `frontend/src`.
+- `writing-laravel-rust-apps` — Locating version-matched framework docs, application structure, resource handlers, action functions, and Rust style.
+- `database-and-models` — Models, typed queries, relationships, forward-only migrations, schema builder, and factories.
+- `validation-and-input` — Typed request bodies (`Valid<T>`), query structs (`Query<T>`), authorization hooks, and custom rules.
+- `auth-and-authorization` — Session/request authentication, auth pages, `#[policy]` structs, and permission checks.
+- `queues-and-workflows` — Queued jobs, durable workflows, events, listeners, and scheduled tasks.
+- `testing-laravel-rust-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
+- `inertia-frontend` — Building Inertia v3 + Svelte + TypeScript pages, forms, shared props, and Vite Plus assets.
+- `upgrading-laravel-rust` — Upgrading `laravel-rust` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.
