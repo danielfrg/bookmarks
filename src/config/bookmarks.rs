@@ -24,6 +24,11 @@ pub struct Bookmarks {
     #[env("BOOKMARKS_ALLOW_PRIVATE_FETCH", default = false)]
     pub allow_private_fetch: bool,
 
+    /// Other hostnames the app is reached at besides the one in `APP_URL`, separated by commas.
+    /// MCP does not answer on them.
+    #[env("BOOKMARKS_TRUSTED_HOSTS", default = "")]
+    pub trusted_hosts: String,
+
     /// Hostnames the MCP endpoint answers to besides localhost, separated by commas.
     #[env("BOOKMARKS_MCP_ALLOWED_HOSTS", default = "")]
     pub mcp_allowed_hosts: String,
@@ -41,10 +46,12 @@ impl Bookmarks {
 
     /// The extra hosts of `BOOKMARKS_MCP_ALLOWED_HOSTS`, as written.
     pub fn mcp_hosts(&self) -> impl Iterator<Item = String> {
-        self.mcp_allowed_hosts
-            .split(',')
-            .map(|host| host.trim().to_lowercase())
-            .filter(|host| !host.is_empty())
+        hosts(&self.mcp_allowed_hosts)
+    }
+
+    /// The extra hosts of `BOOKMARKS_TRUSTED_HOSTS`, as written.
+    pub fn extra_hosts(&self) -> impl Iterator<Item = String> {
+        hosts(&self.trusted_hosts)
     }
 
     pub fn archives_dir(&self) -> PathBuf {
@@ -62,4 +69,10 @@ impl Bookmarks {
     pub const fn max_upload_bytes(&self) -> u64 {
         self.max_upload_mb * 1024 * 1024
     }
+}
+
+fn hosts(list: &str) -> impl Iterator<Item = String> {
+    list.split(',')
+        .map(|host| host.trim().to_lowercase())
+        .filter(|host| !host.is_empty())
 }

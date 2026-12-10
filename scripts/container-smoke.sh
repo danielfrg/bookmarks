@@ -25,7 +25,8 @@ start_server() {
   base="http://127.0.0.1:$listen_port"
   docker run -d --name "$server_name" --read-only --tmpfs /tmp \
     -p "127.0.0.1:$listen_port:8080" -v "$data_volume:/data" \
-    -e "APP_KEY=$app_key" -e "APP_URL=https://bookmarks.example.com" "$image_ref" >/dev/null
+    -e "APP_KEY=$app_key" -e "APP_URL=https://bookmarks.example.com" \
+    -e "BOOKMARKS_TRUSTED_HOSTS=public.example.net" "$image_ref" >/dev/null
   for _ in {1..100}; do
     if curl --fail --silent "$base/readyz" >/dev/null; then return; fi
     sleep .2
@@ -53,6 +54,11 @@ PY
 curl --fail --silent "$base$(cat "$smoke_dir/asset")" >/dev/null
 # In production only the app's own hosts are answered.
 [[ $(status -H 'Host: evil.example.net' "$base/") == 400 ]]
+[[ $(status -H 'Host: bookmarks.example.com' "$base/") == 200 ]]
+# Another host the app is reached at is answered, but MCP is not open on it.
+[[ $(status -H 'Host: public.example.net' "$base/") == 200 ]]
+[[ $(status -H 'Host: public.example.net' -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"ping"}' "$base/mcp") == 403 ]]
 
 # Create an API token the way the web UI does: the page it redirects to shows it once.
 curl --fail --silent --location --cookie-jar "$smoke_dir/cookies" --cookie "$smoke_dir/cookies" \

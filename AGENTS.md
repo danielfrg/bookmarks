@@ -56,7 +56,7 @@ section when the port is complete.
 
 ## Behavior Invariants
 
-- In production the app only answers its trusted hosts (`trusted_hosts` in `src/app.rs`): the `APP_URL` host and its subdomains, localhost, and `BOOKMARKS_MCP_ALLOWED_HOSTS`. `/healthz` is the only route exempt.
+- In production the app only answers its trusted hosts (`trusted_hosts` in `src/app.rs`): the `APP_URL` host and its subdomains, localhost, `BOOKMARKS_TRUSTED_HOSTS` and `BOOKMARKS_MCP_ALLOWED_HOSTS`. Only the last also opens MCP. `/healthz` is the only route exempt.
 - Keep SQLite rollback journaling (no WAL); the database lives on NFS.
 - Keep queries portable and full-text search behind its own interface; Postgres
   may replace SQLite later. Only `src/services/search.rs` and its migration know about

@@ -120,6 +120,7 @@ that matter when running the app. The defaults in the last column are the image'
 | `SERVER_HOST`, `SERVER_PORT` | `127.0.0.1`, `8000` | `0.0.0.0`, `8080` | Address to listen on |
 | `DATABASE_URL` | `sqlite://storage/app/database.sqlite?...` | `sqlite:///data/database.sqlite?...` | The SQLite database. Keep `journal_mode=delete` on network storage |
 | `BOOKMARKS_DATA_DIR` | `storage/app/data` | `/data` | Where archives, favicons and previews are kept |
+| `BOOKMARKS_TRUSTED_HOSTS` | unset | unset | Other comma-separated hostnames the app is reached at. MCP does not answer on them |
 | `BOOKMARKS_MCP_ALLOWED_HOSTS` | unset | unset | Extra comma-separated hostnames the MCP endpoint accepts (localhost is always allowed) |
 | `BOOKMARKS_MAX_UPLOAD_MB` | `100` | `100` | Maximum uncompressed archive size, in MB |
 | `BOOKMARKS_FAVICON_PROVIDER` | Google favicon service | same | Favicon URL template containing `{url}`; empty turns favicons off |

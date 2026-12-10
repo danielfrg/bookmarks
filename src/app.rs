@@ -39,7 +39,8 @@ pub fn configure() -> ApplicationBuilder {
 }
 
 /// The hosts the app answers to in production: its own address and subdomains, localhost (a
-/// port-forward, a probe, an agent on the same machine) and the extra hosts MCP is reached at.
+/// port-forward, a probe, an agent on the same machine), the other hosts it is reached at, and
+/// the extra hosts MCP is reached at.
 fn trusted_hosts(app_url: &str, config: &Bookmarks) -> Vec<String> {
     let mut hosts: Vec<String> = ["localhost", "127.0.0.1", "[::1]"].map(String::from).into();
     if let Some(host) = url::Url::parse(app_url)
@@ -49,6 +50,7 @@ fn trusted_hosts(app_url: &str, config: &Bookmarks) -> Vec<String> {
         hosts.push(format!("*.{host}"));
         hosts.push(host);
     }
+    hosts.extend(config.extra_hosts());
     hosts.extend(config.mcp_hosts());
 
     hosts
