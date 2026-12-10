@@ -3,8 +3,11 @@ use app::services::search;
 use laravel::model::update;
 use laravel::testing::prelude::*;
 
-async fn save(app: &Application, body: serde_json::Value) -> serde_json::Value {
-    app.post("/api/bookmarks?capture=none").json(body).await.json()
+mod common;
+use common::Api;
+
+async fn save(api: &Api<'_>, body: serde_json::Value) -> serde_json::Value {
+    api.post("/api/bookmarks?capture=none").json(body).await.json()
 }
 
 fn ids(response: &serde_json::Value) -> Vec<i64> {
@@ -18,13 +21,14 @@ fn ids(response: &serde_json::Value) -> Vec<i64> {
 
 #[laravel::test]
 async fn saving_creates_then_merges(app: Application) {
-    app.post("/api/bookmarks?capture=none")
+    let api = Api::new(&app).await;
+    api.post("/api/bookmarks?capture=none")
         .json(json!({ "url": "https://example.com/a", "title": "One", "tags": ["Go", "web"] }))
         .await
         .assert_created()
         .assert_json(json!({ "title": "One", "tags": ["go", "web"], "reader_status": "none" }));
 
-    app.post("/api/bookmarks?capture=none")
+    api.post("/api/bookmarks?capture=none")
         .json(json!({ "url": "https://example.com/a", "title": "Two" }))
         .await
         .assert_ok()
@@ -35,7 +39,8 @@ async fn saving_creates_then_merges(app: Application) {
 
 #[laravel::test]
 async fn a_bookmark_has_the_full_shape(app: Application) {
-    let bookmark = save(&app, json!({ "url": "https://example.com/a" })).await;
+    let api = Api::new(&app).await;
+    let bookmark = save(&api, json!({ "url": "https://example.com/a" })).await;
 
     let keys: Vec<&str> = bookmark.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(
@@ -76,6 +81,7 @@ async fn a_bookmark_has_the_full_shape(app: Application) {
 
 #[laravel::test]
 async fn file_names_become_urls(app: Application) -> laravel::Result<()> {
+    let api = Api::new(&app).await;
     let mut bookmark = Bookmark::factory().create().await?;
     update!(bookmark {
         favicon_file: "f.png",
@@ -84,7 +90,7 @@ async fn file_names_become_urls(app: Application) -> laravel::Result<()> {
     })
     .await?;
 
-    app.get(format!("/api/bookmarks/{}", bookmark.id))
+    api.get(format!("/api/bookmarks/{}", bookmark.id))
         .await
         .assert_ok()
         .assert_json(json!({
@@ -98,38 +104,40 @@ async fn file_names_become_urls(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn show_patch_and_delete(app: Application) {
-    let bookmark = save(&app, json!({ "url": "https://example.com/a", "title": "T" })).await;
+    let api = Api::new(&app).await;
+    let bookmark = save(&api, json!({ "url": "https://example.com/a", "title": "T" })).await;
     let path = format!("/api/bookmarks/{}", bookmark["id"]);
 
-    app.get(&path).await.assert_ok().assert_json(json!({ "title": "T" }));
+    api.get(&path).await.assert_ok().assert_json(json!({ "title": "T" }));
 
-    app.patch(&path)
+    api.patch(&path)
         .json(json!({ "unread": true, "tags": ["x"] }))
         .await
         .assert_ok()
         .assert_json(json!({ "unread": true, "title": "T", "tags": ["x"] }));
 
-    app.delete(&path).await.assert_no_content();
-    app.get(&path).await.assert_not_found();
+    api.delete(&path).await.assert_no_content();
+    api.get(&path).await.assert_not_found();
     app.assert_database_count("bookmarks", 0).await;
 }
 
 #[laravel::test]
 async fn patch_clears_tags_with_an_empty_list_and_keeps_them_when_absent(app: Application) {
-    let bookmark = save(&app, json!({ "url": "https://example.com/a", "tags": ["go", "web"] })).await;
+    let api = Api::new(&app).await;
+    let bookmark = save(&api, json!({ "url": "https://example.com/a", "tags": ["go", "web"] })).await;
     let path = format!("/api/bookmarks/{}", bookmark["id"]);
 
-    app.patch(&path)
+    api.patch(&path)
         .json(json!({ "title": "New" }))
         .await
         .assert_json(json!({ "title": "New", "tags": ["go", "web"] }));
 
-    app.patch(&path)
+    api.patch(&path)
         .json(json!({ "tags": null }))
         .await
         .assert_json(json!({ "tags": ["go", "web"] }));
 
-    app.patch(&path)
+    api.patch(&path)
         .json(json!({ "tags": [] }))
         .await
         .assert_ok()
@@ -138,14 +146,15 @@ async fn patch_clears_tags_with_an_empty_list_and_keeps_them_when_absent(app: Ap
 
 #[laravel::test]
 async fn empty_text_clears_a_field_and_absent_text_keeps_it(app: Application) {
+    let api = Api::new(&app).await;
     let bookmark = save(
-        &app,
+        &api,
         json!({ "url": "https://example.com/a", "title": "T", "notes": "n", "description": "d" }),
     )
     .await;
     let path = format!("/api/bookmarks/{}", bookmark["id"]);
 
-    app.patch(&path)
+    api.patch(&path)
         .json(json!({ "title": "", "notes": null, "unread": null }))
         .await
         .assert_ok()
@@ -154,7 +163,8 @@ async fn empty_text_clears_a_field_and_absent_text_keeps_it(app: Application) {
 
 #[laravel::test]
 async fn tags_in_one_string_are_split(app: Application) {
-    app.post("/api/bookmarks")
+    let api = Api::new(&app).await;
+    api.post("/api/bookmarks")
         .json(json!({ "url": "https://example.com/a", "tags": ["Go, web", " rust\tGO "] }))
         .await
         .assert_created()
@@ -163,6 +173,7 @@ async fn tags_in_one_string_are_split(app: Application) {
 
 #[laravel::test]
 async fn invalid_urls_are_rejected(app: Application) {
+    let api = Api::new(&app).await;
     let too_long = format!("https://x.com/{}", "a".repeat(2049 - "https://x.com/".len()));
     let bad = [
         "ftp://x",
@@ -175,27 +186,28 @@ async fn invalid_urls_are_rejected(app: Application) {
     ];
 
     for url in bad {
-        app.post("/api/bookmarks")
+        api.post("/api/bookmarks")
             .json(json!({ "url": url }))
             .await
             .assert_unprocessable()
             .assert_json_structure(json!({ "message": [], "errors": { "url": [] } }));
     }
-    app.post("/api/bookmarks").json(json!({})).await.assert_unprocessable();
+    api.post("/api/bookmarks").json(json!({})).await.assert_unprocessable();
 
     app.assert_database_count("bookmarks", 0).await;
 }
 
 #[laravel::test]
 async fn valid_urls_are_accepted_and_trimmed(app: Application) {
+    let api = Api::new(&app).await;
     let longest = format!("https://x.com/{}", "a".repeat(2048 - "https://x.com/".len()));
 
-    app.post("/api/bookmarks")
+    api.post("/api/bookmarks")
         .json(json!({ "url": "  HTTP://x.com/a?b=1#c  " }))
         .await
         .assert_created()
         .assert_json(json!({ "url": "HTTP://x.com/a?b=1#c" }));
-    app.post("/api/bookmarks")
+    api.post("/api/bookmarks")
         .json(json!({ "url": longest }))
         .await
         .assert_created();
@@ -203,27 +215,28 @@ async fn valid_urls_are_accepted_and_trimmed(app: Application) {
 
 #[laravel::test]
 async fn patching_the_url(app: Application) {
-    let a = save(&app, json!({ "url": "https://example.com/a" })).await;
-    let b = save(&app, json!({ "url": "https://example.com/b" })).await;
+    let api = Api::new(&app).await;
+    let a = save(&api, json!({ "url": "https://example.com/a" })).await;
+    let b = save(&api, json!({ "url": "https://example.com/b" })).await;
 
-    app.patch(format!("/api/bookmarks/{}", b["id"]))
+    api.patch(format!("/api/bookmarks/{}", b["id"]))
         .json(json!({ "url": "https://Example.com/a/" }))
         .await
         .assert_status(409)
         .assert_json(json!({ "message": "A bookmark with this URL already exists." }));
 
-    app.patch(format!("/api/bookmarks/{}", b["id"]))
+    api.patch(format!("/api/bookmarks/{}", b["id"]))
         .json(json!({ "url": "nope" }))
         .await
         .assert_unprocessable();
 
-    app.patch(format!("/api/bookmarks/{}", a["id"]))
+    api.patch(format!("/api/bookmarks/{}", a["id"]))
         .json(json!({ "url": "", "title": "kept url" }))
         .await
         .assert_ok()
         .assert_json(json!({ "url": "https://example.com/a", "title": "kept url" }));
 
-    app.patch(format!("/api/bookmarks/{}", a["id"]))
+    api.patch(format!("/api/bookmarks/{}", a["id"]))
         .json(json!({ "url": "https://example.com/c" }))
         .await
         .assert_ok()
@@ -232,23 +245,25 @@ async fn patching_the_url(app: Application) {
 
 #[laravel::test]
 async fn missing_bookmarks_are_not_found(app: Application) {
+    let api = Api::new(&app).await;
     for path in ["/api/bookmarks/9999", "/api/bookmarks/abc"] {
-        app.get(path).await.assert_not_found();
-        app.patch(path).json(json!({ "title": "x" })).await.assert_not_found();
-        app.delete(path).await.assert_not_found();
+        api.get(path).await.assert_not_found();
+        api.patch(path).json(json!({ "title": "x" })).await.assert_not_found();
+        api.delete(path).await.assert_not_found();
     }
 }
 
 #[laravel::test]
 async fn unknown_fields_are_ignored(app: Application) {
-    let bookmark = app
+    let api = Api::new(&app).await;
+    let bookmark = api
         .post("/api/bookmarks?capture=none")
         .json(json!({ "url": "https://example.com/x", "future_field": 1 }))
         .await
         .assert_created()
         .json();
 
-    app.patch(format!("/api/bookmarks/{}", bookmark["id"]))
+    api.patch(format!("/api/bookmarks/{}", bookmark["id"]))
         .json(json!({ "title": "n", "future_field": [1] }))
         .await
         .assert_ok();
@@ -256,7 +271,8 @@ async fn unknown_fields_are_ignored(app: Application) {
 
 #[laravel::test]
 async fn invalid_save_options_fall_back_to_the_default(app: Application) {
-    app.post("/api/bookmarks?capture=bogus")
+    let api = Api::new(&app).await;
+    api.post("/api/bookmarks?capture=bogus")
         .json(json!({ "url": "https://example.com/z" }))
         .await
         .assert_created();
@@ -264,28 +280,29 @@ async fn invalid_save_options_fall_back_to_the_default(app: Application) {
 
 #[laravel::test]
 async fn the_list_is_paged_and_counted(app: Application) -> laravel::Result<()> {
+    let api = Api::new(&app).await;
     Bookmark::factory().count(2).create().await?;
 
-    let page = app.get("/api/bookmarks?limit=1").await.assert_ok().json();
+    let page = api.get("/api/bookmarks?limit=1").await.assert_ok().json();
     assert_eq!(page["count"], 2);
     assert_eq!(page["results"].as_array().unwrap().len(), 1);
     assert_eq!(page["results"][0]["snippet"], "");
     assert_eq!(page["results"][0]["tags"], json!([]));
 
-    app.get("/api/bookmarks?limit=0")
+    api.get("/api/bookmarks?limit=0")
         .await
         .assert_json_count_at("results", 2);
-    app.get("/api/bookmarks?limit=9999")
+    api.get("/api/bookmarks?limit=9999")
         .await
         .assert_json_count_at("results", 2);
-    app.get("/api/bookmarks?limit=-1")
+    api.get("/api/bookmarks?limit=-1")
         .await
         .assert_json_count_at("results", 2);
-    app.get("/api/bookmarks?offset=1")
+    api.get("/api/bookmarks?offset=1")
         .await
         .assert_json_count_at("results", 1);
 
-    let beyond = app.get("/api/bookmarks?offset=5").await.assert_ok().json();
+    let beyond = api.get("/api/bookmarks?offset=5").await.assert_ok().json();
     assert_eq!(beyond["count"], 2);
     assert_eq!(beyond["results"], json!([]));
 
@@ -294,25 +311,27 @@ async fn the_list_is_paged_and_counted(app: Application) -> laravel::Result<()> 
 
 #[laravel::test]
 async fn the_list_is_capped_at_500(app: Application) -> laravel::Result<()> {
+    let api = Api::new(&app).await;
     Bookmark::factory().count(501).create().await?;
 
-    app.get("/api/bookmarks?limit=9999")
+    api.get("/api/bookmarks?limit=9999")
         .await
         .assert_json_count_at("results", 500);
-    app.get("/api/bookmarks").await.assert_json_count_at("results", 50);
+    api.get("/api/bookmarks").await.assert_json_count_at("results", 50);
 
     Ok(())
 }
 
 #[laravel::test]
 async fn the_list_includes_each_bookmarks_tags(app: Application) -> laravel::Result<()> {
+    let api = Api::new(&app).await;
     let tags = Tag::factory().count(2).create().await?;
     Bookmark::factory().has(Bookmark::tags, &tags).create().await?;
 
     let mut names: Vec<&str> = tags.iter().map(|tag| tag.name.as_str()).collect();
     names.sort_unstable();
 
-    app.get("/api/bookmarks")
+    api.get("/api/bookmarks")
         .await
         .assert_ok()
         .assert_json(json!({ "results": [{ "tags": names }] }));
@@ -322,14 +341,15 @@ async fn the_list_includes_each_bookmarks_tags(app: Application) -> laravel::Res
 
 #[laravel::test]
 async fn the_list_filters_by_unread(app: Application) -> laravel::Result<()> {
+    let api = Api::new(&app).await;
     let read = Bookmark::factory().create().await?;
     let unread = Bookmark::factory().unread().create().await?;
 
-    assert_eq!(ids(&app.get("/api/bookmarks?unread=yes").await.json()), [unread.id]);
-    assert_eq!(ids(&app.get("/api/bookmarks?unread=no").await.json()), [read.id]);
-    assert_eq!(app.get("/api/bookmarks?unread=yes").await.json()["count"], 1);
+    assert_eq!(ids(&api.get("/api/bookmarks?unread=yes").await.json()), [unread.id]);
+    assert_eq!(ids(&api.get("/api/bookmarks?unread=no").await.json()), [read.id]);
+    assert_eq!(api.get("/api/bookmarks?unread=yes").await.json()["count"], 1);
     assert_eq!(
-        app.get("/api/bookmarks?unread=maybe").await.assert_ok().json()["count"],
+        api.get("/api/bookmarks?unread=maybe").await.assert_ok().json()["count"],
         2
     );
 
@@ -338,6 +358,7 @@ async fn the_list_filters_by_unread(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn the_list_sorts(app: Application) -> laravel::Result<()> {
+    let api = Api::new(&app).await;
     let first = Bookmark::factory()
         .state(|bookmark, _| bookmark.title("banana"))
         .create()
@@ -353,7 +374,7 @@ async fn the_list_sorts(app: Application) -> laravel::Result<()> {
         .create()
         .await?;
     app.travel(1.hour());
-    app.patch(format!("/api/bookmarks/{}", first.id))
+    api.patch(format!("/api/bookmarks/{}", first.id))
         .json(json!({ "notes": "touched" }))
         .await
         .assert_ok();
@@ -370,7 +391,7 @@ async fn the_list_sorts(app: Application) -> laravel::Result<()> {
         ("?sort=nope", [c, b, a]),
     ];
     for (query, expected) in cases {
-        let response = app.get(format!("/api/bookmarks{query}")).await.assert_ok().json();
+        let response = api.get(format!("/api/bookmarks{query}")).await.assert_ok().json();
         assert_eq!(ids(&response), expected, "{query}");
     }
 
@@ -379,6 +400,7 @@ async fn the_list_sorts(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn the_list_breaks_ties_by_id(app: Application) -> laravel::Result<()> {
+    let api = Api::new(&app).await;
     let bookmarks = Bookmark::factory()
         .count(3)
         .state(|bookmark, _| bookmark.title("same"))
@@ -386,17 +408,18 @@ async fn the_list_breaks_ties_by_id(app: Application) -> laravel::Result<()> {
         .await?;
     let (a, b, c) = (bookmarks[0].id, bookmarks[1].id, bookmarks[2].id);
 
-    assert_eq!(ids(&app.get("/api/bookmarks").await.json()), [c, b, a]);
-    assert_eq!(ids(&app.get("/api/bookmarks?sort=added_asc").await.json()), [a, b, c]);
-    assert_eq!(ids(&app.get("/api/bookmarks?sort=title_asc").await.json()), [a, b, c]);
-    assert_eq!(ids(&app.get("/api/bookmarks?sort=title_desc").await.json()), [c, b, a]);
+    assert_eq!(ids(&api.get("/api/bookmarks").await.json()), [c, b, a]);
+    assert_eq!(ids(&api.get("/api/bookmarks?sort=added_asc").await.json()), [a, b, c]);
+    assert_eq!(ids(&api.get("/api/bookmarks?sort=title_asc").await.json()), [a, b, c]);
+    assert_eq!(ids(&api.get("/api/bookmarks?sort=title_desc").await.json()), [c, b, a]);
 
     Ok(())
 }
 
 #[laravel::test]
 async fn check_reports_an_existing_bookmark(app: Application) {
-    app.get("/api/bookmarks/check?url=https://example.com/Page/?b=2%26a=1")
+    let api = Api::new(&app).await;
+    api.get("/api/bookmarks/check?url=https://example.com/Page/?b=2%26a=1")
         .await
         .assert_ok()
         .assert_json(json!({
@@ -406,34 +429,35 @@ async fn check_reports_an_existing_bookmark(app: Application) {
             "auto_tags": [],
         }));
 
-    let bookmark = save(&app, json!({ "url": "https://example.com/Page/?b=2&a=1" })).await;
+    let bookmark = save(&api, json!({ "url": "https://example.com/Page/?b=2&a=1" })).await;
 
-    app.get("/api/bookmarks/check?url=https://EXAMPLE.com/Page?a=1%26b=2")
+    api.get("/api/bookmarks/check?url=https://EXAMPLE.com/Page?a=1%26b=2")
         .await
         .assert_ok()
         .assert_json(json!({ "bookmark": { "id": bookmark["id"], "tags": [] }, "auto_tags": [] }));
 
-    app.get("/api/bookmarks/check?url=nope")
+    api.get("/api/bookmarks/check?url=nope")
         .await
         .assert_bad_request()
         .assert_json_structure(json!({ "message": [], "errors": { "url": [] } }));
-    app.get("/api/bookmarks/check").await.assert_bad_request();
+    api.get("/api/bookmarks/check").await.assert_bad_request();
 }
 
 #[laravel::test]
 async fn the_list_searches(app: Application) {
+    let api = Api::new(&app).await;
     save(
-        &app,
+        &api,
         json!({ "url": "https://example.com/a", "title": "Alpha guide", "tags": ["go"] }),
     )
     .await;
     let b = save(
-        &app,
+        &api,
         json!({ "url": "https://example.com/b", "title": "Bravo", "notes": "all about adrenaline here" }),
     )
     .await;
 
-    let found = app.get("/api/bookmarks?q=adrenaline").await.assert_ok().json();
+    let found = api.get("/api/bookmarks?q=adrenaline").await.assert_ok().json();
     assert_eq!(found["count"], 1);
     assert_eq!(found["results"][0]["id"], b["id"]);
     assert!(
@@ -443,32 +467,33 @@ async fn the_list_searches(app: Application) {
             .contains("**adrenaline**")
     );
 
-    assert_eq!(app.get("/api/bookmarks?q=%23go").await.json()["count"], 1);
-    assert_eq!(app.get("/api/bookmarks?q=alpha%20or%20bravo").await.json()["count"], 2);
+    assert_eq!(api.get("/api/bookmarks?q=%23go").await.json()["count"], 1);
+    assert_eq!(api.get("/api/bookmarks?q=alpha%20or%20bravo").await.json()["count"], 2);
     assert_eq!(
-        app.get("/api/bookmarks?q=not%20%23go&unread=no").await.json()["count"],
+        api.get("/api/bookmarks?q=not%20%23go&unread=no").await.json()["count"],
         1
     );
-    assert_eq!(app.get("/api/bookmarks?q=zzz").await.json()["count"], 0);
-    assert_eq!(app.get("/api/bookmarks?q=%23").await.json()["count"], 2);
-    assert_eq!(app.get("/api/bookmarks").await.json()["results"][0]["snippet"], "");
+    assert_eq!(api.get("/api/bookmarks?q=zzz").await.json()["count"], 0);
+    assert_eq!(api.get("/api/bookmarks?q=%23").await.json()["count"], 2);
+    assert_eq!(api.get("/api/bookmarks").await.json()["results"][0]["snippet"], "");
 }
 
 #[laravel::test]
 async fn the_list_sorts_by_relevance(app: Application) {
+    let api = Api::new(&app).await;
     let title = save(
-        &app,
+        &api,
         json!({ "url": "https://example.com/a", "title": "Kubernetes guide" }),
     )
     .await;
     app.travel(1.minute());
     let notes = save(
-        &app,
+        &api,
         json!({ "url": "https://example.com/b", "title": "Misc", "notes": "about kubernetes" }),
     )
     .await;
 
-    let ranked = app
+    let ranked = api
         .get("/api/bookmarks?q=kubernetes&sort=relevance")
         .await
         .assert_ok()
@@ -478,7 +503,7 @@ async fn the_list_sorts_by_relevance(app: Application) {
         [title["id"].as_i64().unwrap(), notes["id"].as_i64().unwrap()]
     );
 
-    let newest = app.get("/api/bookmarks?q=kubernetes").await.json();
+    let newest = api.get("/api/bookmarks?q=kubernetes").await.json();
     assert_eq!(
         ids(&newest),
         [notes["id"].as_i64().unwrap(), title["id"].as_i64().unwrap()]
@@ -487,7 +512,8 @@ async fn the_list_sorts_by_relevance(app: Application) {
 
 #[laravel::test]
 async fn a_malformed_search_is_rejected(app: Application) {
-    app.get("/api/bookmarks?q=(a")
+    let api = Api::new(&app).await;
+    api.get("/api/bookmarks?q=(a")
         .await
         .assert_unprocessable()
         .assert_json(json!({
@@ -495,27 +521,28 @@ async fn a_malformed_search_is_rejected(app: Application) {
         }));
 
     let too_long = "a".repeat(1025);
-    app.get(format!("/api/bookmarks?q={too_long}"))
+    api.get(format!("/api/bookmarks?q={too_long}"))
         .await
         .assert_unprocessable()
         .assert_json_structure(json!({ "errors": { "q": [] } }));
-    app.get(format!("/api/bookmarks?q={}", "a".repeat(1024)))
+    api.get(format!("/api/bookmarks?q={}", "a".repeat(1024)))
         .await
         .assert_ok();
 }
 
 #[laravel::test]
 async fn deleting_through_the_api_removes_the_bookmark_from_search(app: Application) -> laravel::Result<()> {
-    let bookmark = save(&app, json!({ "url": "https://example.com/a", "title": "Findable" })).await;
-    assert_eq!(app.get("/api/bookmarks?q=findable").await.json()["count"], 1);
+    let api = Api::new(&app).await;
+    let bookmark = save(&api, json!({ "url": "https://example.com/a", "title": "Findable" })).await;
+    assert_eq!(api.get("/api/bookmarks?q=findable").await.json()["count"], 1);
 
-    app.delete(format!("/api/bookmarks/{}", bookmark["id"]))
+    api.delete(format!("/api/bookmarks/{}", bookmark["id"]))
         .await
         .assert_no_content();
 
-    assert_eq!(app.get("/api/bookmarks?q=findable").await.json()["count"], 0);
+    assert_eq!(api.get("/api/bookmarks?q=findable").await.json()["count"], 0);
     search::rebuild().await?;
-    assert_eq!(app.get("/api/bookmarks?q=findable").await.json()["count"], 0);
+    assert_eq!(api.get("/api/bookmarks?q=findable").await.json()["count"], 0);
 
     Ok(())
 }

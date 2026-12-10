@@ -53,4 +53,19 @@ export interface Draft {
     existing: Bookmark | null;
 }
 
+export interface ApiToken {
+    id: number;
+    name: string;
+    /** Start of the token after "bk_", for recognizing it. */
+    prefix: string;
+    created_at: string;
+    last_used_at: string | null;
+}
+
+/** A token just created: the only time the full token is available. */
+export interface CreatedToken {
+    name: string;
+    token: string;
+}
+
 export type SettingsSection = 'general' | 'metadata' | 'auto-tagging' | 'import-export' | 'api';

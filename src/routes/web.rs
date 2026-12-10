@@ -1,6 +1,6 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::{bookmarks, saved_searches, settings, tags};
+use crate::http::handlers::{bookmarks, saved_searches, settings, tags, tokens};
 
 pub fn routes(route: &mut Router) {
     route.get("/", bookmarks::index);
@@ -15,6 +15,8 @@ pub fn routes(route: &mut Router) {
     route.get("/saved", saved_searches::index);
     route.redirect("/settings", "/settings/general");
     route.get("/settings/{section}", settings::show);
+    route.post("/tokens", tokens::store);
+    route.delete("/tokens/{api_token}", tokens::destroy);
 
     route.fallback(async || laravel::abort(404));
 }

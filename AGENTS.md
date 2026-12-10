@@ -23,7 +23,7 @@ section when the port is complete.
 - `src/http/handlers/` — Request handlers organized by resource. Handlers at the top level serve the web UI and return Inertia pages; handlers in `api/` serve `/api` and return JSON resources.
 - `src/http/requests.rs` — Validated input structs shared by the web and API handlers (`NewBookmark`, `EditBookmark`, `RenameTag`).
 - `src/http/resources.rs` — The JSON shapes of the API (`BookmarkResource`, `TagResource`); models are never returned directly.
-- `src/actions/` — Rules shared by more than one caller (saving and updating bookmarks, renaming tags).
+- `src/actions/` — Rules shared by more than one caller (saving and updating bookmarks, renaming tags, creating and verifying API tokens).
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/models/` — Database models and factories.
 - `src/services/` — `search.rs`: the full-text index and bookmark search.
@@ -36,7 +36,7 @@ section when the port is complete.
 - `resources/js/components/` — Shared Svelte components.
 - `resources/js/lib/` — Frontend helpers.
 - `resources/js/design-system/` — Synced design system; never edited by hand.
-- `tests/` — Feature and direct component tests (`#[laravel::test]`). Tests run on an in-memory SQLite database, set in `src/testing.rs`.
+- `tests/` — Feature and direct component tests (`#[laravel::test]`). Tests run on an in-memory SQLite database, set in `src/testing.rs`. API tests make their requests through `tests/common`'s `Api`, which sends a valid token.
 - `extension/` — Chrome extension (WXT + Svelte 5), its own package.
   `extension/src/design-system/` is synced from the shared design system and is never
   edited by hand (change it there and run its sync).
@@ -64,10 +64,12 @@ section when the port is complete.
   `search::rebuild`; in tests, call `search::rebuild()` after creating rows with factories.
 - Routes: the REST API lives under `/api`, MCP at `/mcp`, files under `/archives`, `/favicons` and `/previews`, and health checks at `/healthz` and `/readyz`. The app pages are `/`, `/tags`, `/saved` and `/settings/{section}`; no catch-all, unknown paths are 404. The web UI changes data through `POST /bookmarks`, `PATCH`/`DELETE /bookmarks/{id}` and `PATCH`/`DELETE /tags/{id}`, which redirect and are not pages.
 - The web UI has no auth (it runs behind Cloudflare Access / internal network).
-  External API clients send an API token (`Bearer`/`Token`) created in Settings →
-  API; only its SHA-256 is stored and the plaintext is shown once. `/api/tokens`
-  is browser-only (bearer requests get 403). MCP is open on
-  its allowed hosts, but a token it is sent must verify.
+  Every `/api` request must carry an API token (`Authorization: Bearer` or `Token`),
+  checked by the `require_api_token` middleware on the `api` group. Tokens are created
+  and revoked only in the web UI (Settings → API, web routes `POST /tokens` and
+  `DELETE /tokens/{id}`); no token route exists under `/api`. Only a token's SHA-256
+  is stored, and the plaintext is shown once. MCP is open on its allowed hosts, but
+  a token it is sent must verify.
 - MCP and the HTTP API share one service layer and validation.
 - Agents get reader text (paged markdown), never raw archive HTML.
 - Server-side fetches must block non-public addresses.

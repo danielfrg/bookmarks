@@ -62,6 +62,13 @@ pub struct RenameTag {
     name: String,
 }
 
+#[laravel::input]
+#[validate(anyone)]
+pub struct NewToken {
+    #[validate(required, max_length(100))]
+    pub name: String,
+}
+
 impl RenameTag {
     /// The submitted name, normalized, or a validation error when it isn't exactly one tag name.
     pub fn single_name(&self) -> laravel::Result<String> {

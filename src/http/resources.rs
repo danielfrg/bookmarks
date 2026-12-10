@@ -1,7 +1,7 @@
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::{Bookmark, Tag};
+use crate::models::{ApiToken, Bookmark, Tag};
 
 /// The bookmark shape shared by the API's clients.
 #[derive(Serialize)]
@@ -68,6 +68,28 @@ impl From<Tag> for TagResource {
             id: tag.id,
             count: tag.bookmarks.count(),
             name: tag.name,
+        }
+    }
+}
+
+/// An API token without its secret or its hash.
+#[derive(Serialize)]
+pub struct TokenResource {
+    pub id: i64,
+    pub name: String,
+    pub prefix: String,
+    pub created_at: Timestamp,
+    pub last_used_at: Option<Timestamp>,
+}
+
+impl From<ApiToken> for TokenResource {
+    fn from(token: ApiToken) -> Self {
+        Self {
+            id: token.id,
+            name: token.name,
+            prefix: token.prefix,
+            created_at: token.created_at,
+            last_used_at: token.last_used_at,
         }
     }
 }

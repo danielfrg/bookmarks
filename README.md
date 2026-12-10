@@ -72,12 +72,12 @@ On the list, with no dialog open; `?` shows them in the app.
 ### API tokens
 
 Create API tokens in the web UI under **Settings → API**: give each app its own
-named token (the Chrome extension, an agent).
+named token (the Chrome extension, an agent). Every request to `/api` must send one,
+as `Authorization: Bearer <token>`.
 
 ### Endpoints
 
 - `/mcp`: MCP server (search and read bookmarks)
-- `/api/docs`: interactive API documentation (OpenAPI at `/api/openapi`)
 - `/healthz`, `/readyz`: health checks
 
 ### Chrome extension
