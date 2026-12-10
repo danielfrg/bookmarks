@@ -1,5 +1,3 @@
-pub const MAX_URL_LENGTH: usize = 2048;
-
 /// Normalizes a URL for duplicate detection: lower-case scheme and host, keep userinfo and an
 /// explicit port, strip trailing slashes from the path, sort query pairs by (key, value) and
 /// re-encode them, keep the fragment. Input that cannot be parsed is returned trimmed.

@@ -141,6 +141,21 @@ test("error messages come from problem+json, text, or the status", async () => {
     assert.equal((e as Error).message, "validation failed: url is invalid");
     return true;
   });
+  const server = stub(
+    () =>
+      new Response(
+        JSON.stringify({
+          message: "The url field must be a valid URL.",
+          errors: { url: ["The url field must be a valid URL."] },
+        }),
+        { status: 422, headers: { "content-type": "application/json" } },
+      ),
+  );
+  await assert.rejects(client(SETTINGS, server.fetchImpl).check("x"), (e: unknown) => {
+    assert.equal((e as ApiError).status, 422);
+    assert.equal((e as Error).message, "The url field must be a valid URL.");
+    return true;
+  });
   const text = stub(
     () => new Response("  boom \n", { status: 500, headers: { "content-type": "text/plain" } }),
   );

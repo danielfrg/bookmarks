@@ -98,8 +98,14 @@ async function errorMessage(res: Response): Promise<string> {
     return fallback;
   }
   try {
-    const body = JSON.parse(text) as { detail?: string; errors?: { message?: string }[] };
-    const first = body.errors?.[0]?.message;
+    const body = JSON.parse(text) as {
+      message?: string;
+      detail?: string;
+      errors?: { message?: string }[] | Record<string, string[]>;
+    };
+    // The server's own format: the message already carries the first field error.
+    if (typeof body.message === "string" && body.message) return body.message;
+    const first = Array.isArray(body.errors) ? body.errors[0]?.message : undefined;
     const detail = body.detail;
     if (detail && first) return `${detail}: ${first}`;
     if (detail || first) return (detail || first) as string;

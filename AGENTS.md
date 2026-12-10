@@ -20,9 +20,12 @@ section when the port is complete.
 
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, routing, and middleware.
 - `src/routes/` — Route definitions (`web.rs`, `api.rs`, and `health.rs`, which runs outside both groups).
-- `src/http/handlers/` — Request handlers organized by resource.
+- `src/http/handlers/` — Request handlers organized by resource. Handlers at the top level serve the web UI and return Inertia pages; handlers in `api/` serve `/api` and return JSON resources.
+- `src/http/resources.rs` — The JSON shapes of the API (`BookmarkResource`, `TagResource`); models are never returned directly.
+- `src/actions/` — Rules shared by more than one caller (saving and updating bookmarks, renaming tags).
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/models/` — Database models and factories.
+- `src/support/` — Framework-free helpers (URL normalization).
 - `src/config/` — Application configuration structs.
 - `src/console/` — Console commands.
 - `database/migrations/` — SQL migrations.
@@ -31,7 +34,7 @@ section when the port is complete.
 - `resources/js/components/` — Shared Svelte components.
 - `resources/js/lib/` — Frontend helpers.
 - `resources/js/design-system/` — Synced design system; never edited by hand.
-- `tests/` — Feature and direct component tests (`#[laravel::test]`).
+- `tests/` — Feature and direct component tests (`#[laravel::test]`). Tests run on an in-memory SQLite database, set in `src/testing.rs`.
 - `extension/` — Chrome extension (WXT + Svelte 5), its own package.
   `extension/src/design-system/` is synced from the shared design system and is never
   edited by hand (change it there and run its sync).
