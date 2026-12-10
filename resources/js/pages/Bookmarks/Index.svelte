@@ -14,12 +14,13 @@
         bookmarks: Bookmark[];
         total: number;
         page_size: number;
+        search_error: string | null;
         tags: Tag[];
         viewing: Opened | null;
         editing: Opened | null;
         draft: Draft | null;
     }
-    let { filters, bookmarks, total, page_size, tags, viewing, editing, draft }: Props = $props();
+    let { filters, bookmarks, total, page_size, search_error, tags, viewing, editing, draft }: Props = $props();
 
     const tagNames = $derived(tags.map((t) => t.name));
     const dialogOpen = $derived(viewing !== null || editing !== null || draft !== null);
@@ -54,7 +55,7 @@
 
 <div class="layout">
     <main class="main" tabindex="-1">
-        <BookmarkList {bookmarks} {total} pageSize={page_size} {filters} {dialogOpen} />
+        <BookmarkList {bookmarks} {total} pageSize={page_size} {filters} searchError={search_error} {dialogOpen} />
     </main>
     <SidePanel {filters} {tags} open={ui.panelOpen} ontag={onTag} />
 </div>

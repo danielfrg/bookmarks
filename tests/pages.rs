@@ -1,4 +1,5 @@
 use app::models::{Bookmark, Tag};
+use app::services::search;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -309,6 +310,84 @@ async fn the_tags_page_lists_tags_with_counts(app: Application) -> laravel::Resu
     expected.sort_by_key(|tag| tag["name"].as_str().unwrap().to_owned());
 
     app.get("/tags").await.assert_inertia().equals("tags", json!(expected));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_list_page_searches(app: Application) -> laravel::Result<()> {
+    let tag = Tag::factory().create().await?;
+    let tagged = Bookmark::factory().has(Bookmark::tags, &tag).create().await?;
+    let titled = Bookmark::factory()
+        .state(|bookmark, _| bookmark.title("Findable thing"))
+        .create()
+        .await?;
+    Bookmark::factory().create().await?;
+    search::rebuild().await?;
+
+    app.get(format!("/?q=%23{}", tag.name))
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("total", 1)
+        .has_count("bookmarks", 1)
+        .equals("bookmarks.0.id", tagged.id)
+        .equals("search_error", json!(null));
+    app.get("/?q=findable")
+        .await
+        .assert_inertia()
+        .equals("total", 1)
+        .equals("bookmarks.0.id", titled.id);
+    app.get("/?q=zzz")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("total", 0)
+        .has_count("bookmarks", 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_search_is_paged_within_its_results(app: Application) -> laravel::Result<()> {
+    Bookmark::factory()
+        .count(31)
+        .state(|bookmark, _| bookmark.title("Same word"))
+        .create()
+        .await?;
+    Bookmark::factory()
+        .count(5)
+        .state(|bookmark, _| bookmark.title("Other"))
+        .create()
+        .await?;
+    search::rebuild().await?;
+
+    app.get("/?q=word&page=2")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("total", 31)
+        .has_count("bookmarks", 1);
+    app.get("/?q=word&page=3").await.assert_redirect_to("/?q=word&page=2");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_malformed_search_is_reported_and_finds_nothing(app: Application) -> laravel::Result<()> {
+    Bookmark::factory().count(2).create().await?;
+
+    app.get("/?q=a%20and")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "search_error",
+            "The search is not valid: unexpected end of query at position 5.",
+        )
+        .equals("total", 0)
+        .has_count("bookmarks", 0)
+        .equals("filters.q", "a and");
 
     Ok(())
 }

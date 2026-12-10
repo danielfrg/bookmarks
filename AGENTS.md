@@ -26,7 +26,8 @@ section when the port is complete.
 - `src/actions/` — Rules shared by more than one caller (saving and updating bookmarks, renaming tags).
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/models/` — Database models and factories.
-- `src/support/` — Framework-free helpers (URL normalization).
+- `src/services/` — `search.rs`: the full-text index and bookmark search.
+- `src/support/` — Framework-free helpers: URL normalization, and the search query language in `query/`.
 - `src/config/` — Application configuration structs.
 - `src/console/` — Console commands.
 - `database/migrations/` — SQL migrations.
@@ -55,7 +56,12 @@ section when the port is complete.
 
 - Keep SQLite rollback journaling (no WAL); the database lives on NFS.
 - Keep queries portable and full-text search behind its own interface; Postgres
-  may replace SQLite later.
+  may replace SQLite later. Only `src/services/search.rs` and its migration know about
+  the FTS5 table, and they are the only SQLite-specific code.
+- The search index is written by the actions (`bookmarks::save`, `update`, `delete`,
+  `tags::rename`, `delete`), in the same transaction as the change. Do not write
+  bookmarks, tags or their links any other way without calling `search::index` or
+  `search::rebuild`; in tests, call `search::rebuild()` after creating rows with factories.
 - Routes: the REST API lives under `/api`, MCP at `/mcp`, files under `/archives`, `/favicons` and `/previews`, and health checks at `/healthz` and `/readyz`. The app pages are `/`, `/tags`, `/saved` and `/settings/{section}`; no catch-all, unknown paths are 404. The web UI changes data through `POST /bookmarks`, `PATCH`/`DELETE /bookmarks/{id}` and `PATCH`/`DELETE /tags/{id}`, which redirect and are not pages.
 - The web UI has no auth (it runs behind Cloudflare Access / internal network).
   External API clients send an API token (`Bearer`/`Token`) created in Settings →

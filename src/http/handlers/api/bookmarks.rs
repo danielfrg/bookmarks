@@ -1,11 +1,13 @@
 use laravel::http::{Created, NoContent};
 use laravel::prelude::*;
+use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::bookmarks::{self, Saved};
 use crate::http::requests::{EditBookmark, NewBookmark};
 use crate::http::resources::BookmarkResource;
 use crate::models::{Bookmark, Sort};
+use crate::services::search::{self, Search};
 
 const DEFAULT_LIMIT: u64 = 50;
 const MAX_LIMIT: u64 = 500;
@@ -19,6 +21,8 @@ pub enum Unread {
 
 #[laravel::query]
 pub struct ListQuery {
+    #[default]
+    q: String,
     unread: Option<Unread>,
     #[default = Sort::AddedDesc]
     sort: Sort,
@@ -56,27 +60,29 @@ pub struct SaveOptions {
 }
 
 pub async fn index(Query(query): Query<ListQuery>) -> laravel::Result<Json<BookmarkList>> {
-    let matching = Bookmark::query().when_some(query.unread, |bookmarks, unread| {
-        bookmarks.filter(Bookmark::unread.eq(matches!(unread, Unread::Yes)))
-    });
-    let count = matching.clone().count().await?;
-
+    let expr = match search::parse(&query.q) {
+        Ok(expr) => expr,
+        Err(message) => invalid!(q => message),
+    };
+    let search = Search {
+        expr,
+        unread: query.unread.map(|unread| matches!(unread, Unread::Yes)),
+        sort: query.sort,
+        snippets: !query.q.is_empty(),
+    };
     let limit = match query.limit {
         0 => DEFAULT_LIMIT,
         limit => limit.min(MAX_LIMIT),
     };
-    let bookmarks = Bookmark::sorted(matching, query.sort)
-        .with(Bookmark::tags)
-        .limit(limit)
-        .offset(query.offset)
-        .get()
-        .await?;
 
-    let results = bookmarks
+    let count = search.count().await?;
+    let results = search
+        .hits(limit, query.offset)
+        .await?
         .into_iter()
-        .map(|bookmark| SearchHit {
-            bookmark: bookmark.into(),
-            snippet: String::new(),
+        .map(|hit| SearchHit {
+            bookmark: hit.bookmark.into(),
+            snippet: hit.snippet,
         })
         .collect();
 
@@ -107,7 +113,7 @@ pub async fn update(bookmark: Bookmark, Valid(input): Valid<EditBookmark>) -> la
 }
 
 pub async fn destroy(bookmark: Bookmark) -> laravel::Result<NoContent> {
-    bookmark.delete().await?;
+    bookmarks::delete(bookmark).await?;
 
     Ok(NoContent)
 }

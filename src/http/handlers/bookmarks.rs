@@ -1,4 +1,3 @@
-use laravel::db::Builder;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use laravel::validation::invalid;
@@ -8,6 +7,7 @@ use crate::actions::bookmarks::{self, Saved, UrlTaken};
 use crate::http::requests::{EditBookmark, NewBookmark};
 use crate::http::resources::{BookmarkResource, TagResource};
 use crate::models::{Bookmark, Sort, Tag};
+use crate::services::search::{self, Search};
 use crate::support::url;
 
 pub const PAGE_SIZE: u64 = 30;
@@ -127,10 +127,21 @@ impl ListQuery {
 }
 
 pub async fn index(Query(query): Query<ListQuery>) -> laravel::Result<Response> {
-    let matching = Bookmark::query().when(query.filter == Filter::Unread, |bookmarks| {
-        bookmarks.filter(Bookmark::unread.eq(true))
-    });
-    let total = matching.clone().count().await?;
+    let (expr, search_error) = match search::parse(&query.q) {
+        Ok(expr) => (expr, None),
+        Err(message) => (None, Some(message)),
+    };
+    let search = Search {
+        expr,
+        unread: (query.filter == Filter::Unread).then_some(true),
+        sort: query.sort,
+        snippets: false,
+    };
+    // A search that could not be read finds nothing, rather than everything...
+    let total = match search_error {
+        Some(_) => 0,
+        None => search.count().await?,
+    };
 
     let last_page = total.div_ceil(PAGE_SIZE).max(1);
     if query.page > last_page {
@@ -146,8 +157,8 @@ pub async fn index(Query(query): Query<ListQuery>) -> laravel::Result<Response> 
     let editing = opened(query.edit).await?;
     let draft = draft(&query).await?;
 
-    let (sort, offset) = (query.sort, (query.page - 1) * PAGE_SIZE);
-    let bookmarks = inertia::try_lazy(move || page_of(matching, sort, offset));
+    let offset = (query.page - 1) * PAGE_SIZE;
+    let bookmarks = inertia::try_lazy(move || page_of(search, total, offset));
     let tags = inertia::try_lazy(all_tags);
 
     Ok(inertia::render(
@@ -157,6 +168,7 @@ pub async fn index(Query(query): Query<ListQuery>) -> laravel::Result<Response> 
             bookmarks => bookmarks,
             total,
             page_size => PAGE_SIZE,
+            search_error,
             tags => tags,
             viewing,
             editing,
@@ -194,7 +206,7 @@ pub async fn update(
 }
 
 pub async fn destroy(bookmark: Bookmark, Query(query): Query<ListQuery>) -> laravel::Result<Redirect> {
-    bookmark.delete().await?;
+    bookmarks::delete(bookmark).await?;
 
     Ok(query.redirect())
 }
@@ -236,15 +248,14 @@ async fn draft(query: &ListQuery) -> laravel::Result<Option<Draft>> {
     }))
 }
 
-async fn page_of(matching: Builder<Bookmark>, sort: Sort, offset: u64) -> laravel::Result<Vec<BookmarkResource>> {
-    let bookmarks = Bookmark::sorted(matching, sort)
-        .with(Bookmark::tags)
-        .limit(PAGE_SIZE)
-        .offset(offset)
-        .get()
-        .await?;
+async fn page_of(search: Search, total: u64, offset: u64) -> laravel::Result<Vec<BookmarkResource>> {
+    if total == 0 {
+        return Ok(Vec::new());
+    }
 
-    Ok(bookmarks.into_iter().map(Into::into).collect())
+    let hits = search.hits(PAGE_SIZE, offset).await?;
+
+    Ok(hits.into_iter().map(|hit| hit.bookmark.into()).collect())
 }
 
 async fn all_tags() -> laravel::Result<Vec<TagResource>> {

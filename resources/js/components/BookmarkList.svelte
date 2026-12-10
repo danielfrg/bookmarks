@@ -17,10 +17,12 @@
         total: number;
         pageSize: number;
         filters: ListFilters;
+        /** Why the search could not be read, when it could not. */
+        searchError: string | null;
         /** A dialog is open over the list: shortcuts are off. */
         dialogOpen: boolean;
     }
-    let { bookmarks, total, pageSize, filters, dialogOpen }: Props = $props();
+    let { bookmarks, total, pageSize, filters, searchError, dialogOpen }: Props = $props();
 
     // Open modals: ui-sdk dialogs and alert dialogs.
     const DIALOG = '[role=dialog], [role=alertdialog]';
@@ -131,11 +133,13 @@
 <svelte:window onkeydown={onShortcut} />
 
 <section class="list-area" tabindex="-1" bind:this={areaEl}>
-    {#if filters.q}
-        <p class="notice" role="status">Search arrives in the next phase: “{filters.q}” is not filtering yet.</p>
-    {/if}
-
-    {#if libraryEmpty}
+    {#if searchError}
+        <EmptyState title="Could not search" description={searchError}>
+            <Button onclick={() => showList({ ...DEFAULT_FILTERS, filter: filters.filter, sort: filters.sort })}>
+                Clear search
+            </Button>
+        </EmptyState>
+    {:else if libraryEmpty}
         <EmptyState title="No bookmarks yet" description="Save your first link to start your library.">
             <Button data-variant="solid" onclick={() => showDialog(filters, { create: { url: '', title: '' } })}>
                 Add bookmark

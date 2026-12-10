@@ -38,6 +38,8 @@ pub enum Sort {
     ModifiedAsc,
     TitleAsc,
     TitleDesc,
+    /// Best match first; the search service orders by rank, and the rest falls back to newest first.
+    Relevance,
 }
 
 impl Sort {
@@ -49,6 +51,7 @@ impl Sort {
             Self::ModifiedAsc => "modified_asc",
             Self::TitleAsc => "title_asc",
             Self::TitleDesc => "title_desc",
+            Self::Relevance => "relevance",
         }
     }
 }
@@ -57,7 +60,7 @@ impl Bookmark {
     /// Orders a list of bookmarks, with the id as a tie-breaker so pages are stable.
     pub fn sorted(query: Builder<Bookmark>, sort: Sort) -> Builder<Bookmark> {
         match sort {
-            Sort::AddedDesc => query
+            Sort::AddedDesc | Sort::Relevance => query
                 .order_by(Bookmark::created_at.desc())
                 .order_by(Bookmark::id.desc()),
             Sort::AddedAsc => query.order_by(Bookmark::created_at).order_by(Bookmark::id),

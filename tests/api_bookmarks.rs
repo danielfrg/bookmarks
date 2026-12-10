@@ -1,4 +1,5 @@
 use app::models::{Bookmark, Tag};
+use app::services::search;
 use laravel::model::update;
 use laravel::testing::prelude::*;
 
@@ -417,4 +418,104 @@ async fn check_reports_an_existing_bookmark(app: Application) {
         .assert_bad_request()
         .assert_json_structure(json!({ "message": [], "errors": { "url": [] } }));
     app.get("/api/bookmarks/check").await.assert_bad_request();
+}
+
+#[laravel::test]
+async fn the_list_searches(app: Application) {
+    save(
+        &app,
+        json!({ "url": "https://example.com/a", "title": "Alpha guide", "tags": ["go"] }),
+    )
+    .await;
+    let b = save(
+        &app,
+        json!({ "url": "https://example.com/b", "title": "Bravo", "notes": "all about adrenaline here" }),
+    )
+    .await;
+
+    let found = app.get("/api/bookmarks?q=adrenaline").await.assert_ok().json();
+    assert_eq!(found["count"], 1);
+    assert_eq!(found["results"][0]["id"], b["id"]);
+    assert!(
+        found["results"][0]["snippet"]
+            .as_str()
+            .unwrap()
+            .contains("**adrenaline**")
+    );
+
+    assert_eq!(app.get("/api/bookmarks?q=%23go").await.json()["count"], 1);
+    assert_eq!(app.get("/api/bookmarks?q=alpha%20or%20bravo").await.json()["count"], 2);
+    assert_eq!(
+        app.get("/api/bookmarks?q=not%20%23go&unread=no").await.json()["count"],
+        1
+    );
+    assert_eq!(app.get("/api/bookmarks?q=zzz").await.json()["count"], 0);
+    assert_eq!(app.get("/api/bookmarks?q=%23").await.json()["count"], 2);
+    assert_eq!(app.get("/api/bookmarks").await.json()["results"][0]["snippet"], "");
+}
+
+#[laravel::test]
+async fn the_list_sorts_by_relevance(app: Application) {
+    let title = save(
+        &app,
+        json!({ "url": "https://example.com/a", "title": "Kubernetes guide" }),
+    )
+    .await;
+    app.travel(1.minute());
+    let notes = save(
+        &app,
+        json!({ "url": "https://example.com/b", "title": "Misc", "notes": "about kubernetes" }),
+    )
+    .await;
+
+    let ranked = app
+        .get("/api/bookmarks?q=kubernetes&sort=relevance")
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(
+        ids(&ranked),
+        [title["id"].as_i64().unwrap(), notes["id"].as_i64().unwrap()]
+    );
+
+    let newest = app.get("/api/bookmarks?q=kubernetes").await.json();
+    assert_eq!(
+        ids(&newest),
+        [notes["id"].as_i64().unwrap(), title["id"].as_i64().unwrap()]
+    );
+}
+
+#[laravel::test]
+async fn a_malformed_search_is_rejected(app: Application) {
+    app.get("/api/bookmarks?q=(a")
+        .await
+        .assert_unprocessable()
+        .assert_json(json!({
+            "errors": { "q": ["The search is not valid: expected ')' but found end of query at position 2."] }
+        }));
+
+    let too_long = "a".repeat(1025);
+    app.get(format!("/api/bookmarks?q={too_long}"))
+        .await
+        .assert_unprocessable()
+        .assert_json_structure(json!({ "errors": { "q": [] } }));
+    app.get(format!("/api/bookmarks?q={}", "a".repeat(1024)))
+        .await
+        .assert_ok();
+}
+
+#[laravel::test]
+async fn deleting_through_the_api_removes_the_bookmark_from_search(app: Application) -> laravel::Result<()> {
+    let bookmark = save(&app, json!({ "url": "https://example.com/a", "title": "Findable" })).await;
+    assert_eq!(app.get("/api/bookmarks?q=findable").await.json()["count"], 1);
+
+    app.delete(format!("/api/bookmarks/{}", bookmark["id"]))
+        .await
+        .assert_no_content();
+
+    assert_eq!(app.get("/api/bookmarks?q=findable").await.json()["count"], 0);
+    search::rebuild().await?;
+    assert_eq!(app.get("/api/bookmarks?q=findable").await.json()["count"], 0);
+
+    Ok(())
 }

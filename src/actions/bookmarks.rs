@@ -3,6 +3,7 @@ use laravel::errors::Status;
 use laravel::model::{Relation, create};
 
 use crate::models::{Bookmark, Tag};
+use crate::services::search;
 use crate::support::url;
 
 /// The fields a caller may set; `None` leaves the field as it is.
@@ -50,6 +51,17 @@ pub async fn save(url: &str, changes: Changes) -> laravel::Result<Saved> {
 /// Applies `changes`, and `url` when given, to `bookmark`.
 pub async fn update(bookmark: Bookmark, url: Option<&str>, changes: Changes) -> laravel::Result<Bookmark> {
     db::transaction(async |_| apply(bookmark, url, &changes).await).await
+}
+
+/// Deletes `bookmark`, its tag links and its search index row.
+pub async fn delete(bookmark: Bookmark) -> laravel::Result<()> {
+    db::transaction(async |_| {
+        let id = bookmark.id;
+        bookmark.delete().await?;
+
+        search::remove(id).await
+    })
+    .await
 }
 
 async fn find_by_normalized_url(normalized: &str) -> laravel::Result<Option<Bookmark>> {
@@ -115,6 +127,7 @@ async fn is_taken_by_another(normalized: &str, id: i64) -> laravel::Result<bool>
         .await
 }
 
+/// Syncs the tags when given, then brings the search index up to date.
 async fn with_tags(mut bookmark: Bookmark, names: Option<&[String]>) -> laravel::Result<Bookmark> {
     if let Some(names) = names {
         let mut ids = Vec::new();
@@ -125,6 +138,8 @@ async fn with_tags(mut bookmark: Bookmark, names: Option<&[String]>) -> laravel:
 
         bookmark.tags().sync(ids).await?;
     }
+
+    search::index(bookmark.id).await?;
 
     bookmark
         .load(Bookmark::tags.query(|tags| tags.order_by(Tag::name.asc())))

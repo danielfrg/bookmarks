@@ -1,6 +1,7 @@
 use laravel::db::seeder;
 
 use crate::models::{Bookmark, Tag};
+use crate::services::search;
 
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
@@ -15,5 +16,5 @@ pub async fn database() -> laravel::Result<()> {
         Bookmark::factory().has(Bookmark::tags, picked).create().await?;
     }
 
-    Ok(())
+    search::rebuild().await
 }

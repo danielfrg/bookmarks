@@ -26,7 +26,7 @@ pub async fn update(tag: Tag, Valid(input): Valid<RenameTag>) -> laravel::Result
 }
 
 pub async fn destroy(tag: Tag) -> laravel::Result<NoContent> {
-    tag.delete().await?;
+    tags::delete(tag).await?;
 
     Ok(NoContent)
 }

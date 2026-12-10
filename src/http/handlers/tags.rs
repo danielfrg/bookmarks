@@ -29,7 +29,7 @@ pub async fn update(tag: Tag, Valid(input): Valid<RenameTag>) -> laravel::Result
 }
 
 pub async fn destroy(tag: Tag) -> laravel::Result<Redirect> {
-    tag.delete().await?;
+    tags::delete(tag).await?;
 
     Ok(Redirect::to("/tags"))
 }
