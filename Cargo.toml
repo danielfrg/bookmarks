@@ -10,6 +10,7 @@ publish = false
 name = "app"
 
 [dependencies]
+flate2 = "1.1.11"
 hex = "0.4.3"
 laravel-rust = { version = "0.3", features = ["database-sqlite"] }
 mimalloc = "0.1"

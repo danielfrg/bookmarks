@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use laravel::db::{self, Condition};
 use laravel::model::Relation;
 
-use crate::models::{Bookmark, Sort, Tag};
+use crate::models::{Archive, Bookmark, Sort, Source, Tag};
 use crate::support::query::{self, Expr, MAX_QUERY_LENGTH};
 
 /// Rewrites the index row of a bookmark from its current fields and tag names. Call it in the
@@ -68,7 +68,7 @@ pub struct Search {
 }
 
 pub struct Hit {
-    /// With `tags` loaded.
+    /// With its tags and archives loaded.
     pub bookmark: Bookmark,
     /// Empty unless snippets were asked for and the query has text every hit must match.
     pub snippet: String,
@@ -89,8 +89,7 @@ impl Search {
                   WHERE bookmarks_fts MATCH {rank} AND rowid = bookmarks.id)"
             ));
         }
-        let bookmarks = Bookmark::sorted(query, self.sort)
-            .with(Bookmark::tags)
+        let bookmarks = Bookmark::detailed(Bookmark::sorted(query, self.sort))
             .limit(limit)
             .offset(offset)
             .get()
@@ -135,8 +134,10 @@ fn condition(expr: &Expr) -> Condition {
         Expr::Keyword(name) => match name.as_str() {
             "unread" => Bookmark::unread.eq(true),
             "untagged" => !Bookmark::tags.exists(),
-            // No bookmark has an archive yet, so none has only a basic capture...
-            "basic" => !everything(),
+            "basic" => {
+                Bookmark::archives.exists() & !Bookmark::archives.exists_where(Archive::source.ne(Source::Server))
+            }
+            "noarchive" => !Bookmark::archives.exists(),
             _ => everything(),
         },
         Expr::Not(inner) => !condition(inner),

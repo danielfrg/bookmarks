@@ -1,16 +1,19 @@
 <script lang="ts">
     import { tick } from 'svelte';
     import { router } from '@inertiajs/svelte';
+    import { FileIcon, FileTextIcon, FileTypeIcon } from '@lucide/svelte';
     import { Button } from '@ui-sdk/svelte/button';
+    import { FileInput, FileInputTrigger } from '@ui-sdk/svelte/file-input';
     import Markdown from '@/components/Markdown.svelte';
     import Modal from '@/components/Modal.svelte';
+    import Spinner from '@/components/Spinner.svelte';
     import SwitchField from '@/components/SwitchField.svelte';
     import TagButton from '@/components/TagButton.svelte';
     import { formatTimestamp } from '@/lib/format';
     import { listQuery } from '@/lib/list-url';
-    import { displayTitle } from '@/lib/query';
+    import { displayTitle, formatBytes } from '@/lib/query';
     import { showDialog, showList } from '@/lib/visit';
-    import type { ListFilters, Opened } from '@/types';
+    import type { Archive, ListFilters, Opened } from '@/types';
 
     interface Props {
         viewing: Opened;
@@ -22,6 +25,50 @@
     const bm = $derived(viewing.bookmark);
     let busy = $state(false);
     let confirmingDelete = $state(false);
+    let uploading = $state(false);
+    let confirmArchiveId = $state<number | null>(null);
+    let actionError = $state('');
+
+    const SOURCE_LABEL: Record<Archive['source'], string> = {
+        extension: 'Full page snapshot',
+        server: 'Basic capture',
+        upload: 'Uploaded file',
+        import: 'Imported snapshot',
+    };
+    // Changes made from this dialog come back to it.
+    const here = $derived(listQuery(filters, { view: viewing.id }));
+    const firstError = (errors: Record<string, string>) => Object.values(errors)[0] ?? 'The action failed.';
+
+    function onFiles(files: File[]) {
+        const file = files[0];
+        if (!file) return;
+        uploading = true;
+        actionError = '';
+        router.post(
+            `/bookmarks/${viewing.id}/archives${here}`,
+            { file },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                forceFormData: true,
+                onError: (errors) => (actionError = firstError(errors)),
+                onFinish: () => (uploading = false),
+            },
+        );
+    }
+    function deleteArchive(archive: Archive) {
+        busy = true;
+        actionError = '';
+        router.delete(`/archives/${archive.id}${here}`, {
+            preserveScroll: true,
+            preserveState: true,
+            onError: (errors) => (actionError = firstError(errors)),
+            onFinish: () => {
+                busy = false;
+                confirmArchiveId = null;
+            },
+        });
+    }
 
     // Moves focus to the visible inline-confirm Cancel button.
     async function focusCancel(scope: Element | null) {
@@ -32,7 +79,7 @@
     function toggleUnread(unread: boolean) {
         busy = true;
         router.patch(
-            `/bookmarks/${viewing.id}${listQuery(filters, { view: viewing.id })}`,
+            `/bookmarks/${viewing.id}${here}`,
             { unread },
             { preserveScroll: true, preserveState: true, onFinish: () => (busy = false) },
         );
@@ -51,11 +98,23 @@
     }
 </script>
 
+{#snippet archiveIcon(type: string)}
+    {#if type.includes('html')}
+        <FileTextIcon aria-hidden="true" />
+    {:else if type.includes('pdf')}
+        <FileTypeIcon aria-hidden="true" />
+    {:else}
+        <FileIcon aria-hidden="true" />
+    {/if}
+{/snippet}
+
 <Modal title={bm ? displayTitle(bm) : 'Bookmark not found'} size="lg" {onclose}>
     {#if !bm}
         <p class="detail-empty">This bookmark does not exist or was deleted.</p>
     {:else}
         <div class="details">
+            {#if actionError}<p class="notice error" role="alert">{actionError}</p>{/if}
+
             <div class="d-url">
                 <a class="mono" href={bm.url} target="_blank" rel="noopener noreferrer">{bm.url}</a>
             </div>
@@ -77,6 +136,89 @@
                     <p class="d-text">{bm.description}</p>
                 </section>
             {/if}
+
+            <section>
+                <h3 class="d-label">Archive</h3>
+                {#if viewing.archives.length === 0}
+                    <p class="detail-empty">No archive yet</p>
+                {:else}
+                    <ul class="d-box">
+                        {#each viewing.archives as a (a.id)}
+                            <li class="asset">
+                                <span class="asset-icon">{@render archiveIcon(a.content_type)}</span>
+                                <div class="asset-name">
+                                    {SOURCE_LABEL[a.source] ?? a.display_name}
+                                    <span class="muted small"
+                                        >· {formatTimestamp(a.created_at)} · {formatBytes(a.file_size)}</span
+                                    >
+                                </div>
+                                {#if confirmArchiveId === a.id}
+                                    <span class="small">Delete?</span>
+                                    <Button
+                                        data-variant="destructive"
+                                        data-size="sm"
+                                        disabled={busy}
+                                        onclick={() => deleteArchive(a)}>Yes, delete</Button
+                                    >
+                                    <Button
+                                        class="confirm-cancel"
+                                        data-size="sm"
+                                        onclick={() => (confirmArchiveId = null)}>Cancel</Button
+                                    >
+                                {:else}
+                                    <Button data-variant="ghost" data-size="sm">
+                                        {#snippet render({ props })}<a
+                                                {...props}
+                                                href={a.view_url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                >Open<span class="sr-only">
+                                                    {SOURCE_LABEL[a.source] ?? a.display_name}</span
+                                                ></a
+                                            >{/snippet}
+                                    </Button>
+                                    <Button data-variant="ghost" data-size="sm">
+                                        {#snippet render({ props })}<a {...props} href={a.download_url} download
+                                                >Download<span class="sr-only">
+                                                    {SOURCE_LABEL[a.source] ?? a.display_name}</span
+                                                ></a
+                                            >{/snippet}
+                                    </Button>
+                                    <Button
+                                        data-variant="destructive"
+                                        data-size="sm"
+                                        disabled={busy}
+                                        onclick={(e) => {
+                                            const row = (e.currentTarget as HTMLElement).closest('li');
+                                            confirmArchiveId = a.id;
+                                            void focusCancel(row);
+                                        }}
+                                        >Delete<span class="sr-only"> {SOURCE_LABEL[a.source] ?? a.display_name}</span
+                                        ></Button
+                                    >
+                                {/if}
+                            </li>
+                        {/each}
+                    </ul>
+                {/if}
+                <div class="d-actions">
+                    <FileInput value={[]} onValueChange={onFiles} disabled={busy || uploading}>
+                        <FileInputTrigger data-size="sm"
+                            >{#if uploading}<Spinner size={12} label="Uploading" />{/if}Upload file</FileInputTrigger
+                        >
+                    </FileInput>
+                    {#if bm.web_archive_url}
+                        <Button data-variant="ghost" data-size="sm">
+                            {#snippet render({ props })}<a
+                                    {...props}
+                                    href={bm!.web_archive_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer">Wayback Machine ↗</a
+                                >{/snippet}
+                        </Button>
+                    {/if}
+                </div>
+            </section>
 
             <section>
                 <h3 class="d-label">Notes</h3>

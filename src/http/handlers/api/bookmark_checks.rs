@@ -27,15 +27,14 @@ struct Metadata {
 }
 
 pub async fn show(Query(query): Query<CheckQuery>) -> laravel::Result<Json<BookmarkCheck>> {
-    let bookmark = Bookmark::query()
-        .with(Bookmark::tags)
+    let bookmark = Bookmark::detailed(Bookmark::query())
         .filter(Bookmark::url_normalized.eq(url::normalize(&query.url)))
         .first()
         .await?;
 
     Ok(Json(BookmarkCheck {
+        basic_capture_only: bookmark.as_ref().is_some_and(Bookmark::has_only_basic_captures),
         bookmark: bookmark.map(Into::into),
-        basic_capture_only: false,
         metadata: Metadata::default(),
         auto_tags: Vec::new(),
     }))

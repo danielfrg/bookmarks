@@ -62,7 +62,18 @@
                 <TagButton name={tag} on={activeTags.includes(tag.toLowerCase())} onclick={() => ontag(tag)} />
             {/each}
             <span class="date" title={formatTimestamp(b.date_added)}>{formatRelativeTime(b.date_added)}</span>
+            {#if b.basic_capture_only}<span class="badge">basic capture</span>{/if}
             <div class="actions">
+                {#if b.latest_archive_url}
+                    <Button data-variant="ghost" data-size="sm" aria-label="View the archived page of {displayTitle(b)}">
+                        {#snippet render({ props })}<a
+                                {...props}
+                                href={b.latest_archive_url}
+                                target="_blank"
+                                rel="noopener">View archive</a
+                            >{/snippet}
+                    </Button>
+                {/if}
                 <Button
                     data-variant="ghost"
                     data-size="sm"

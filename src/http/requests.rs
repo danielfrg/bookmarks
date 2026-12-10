@@ -1,12 +1,14 @@
+use laravel::http::UploadedFile;
 use laravel::prelude::*;
 use laravel::validation::{Sometimes, invalid};
 
 use serde::{Deserialize, Serialize};
 
+use crate::actions::archives::NewArchive;
 use crate::actions::bookmarks::Changes;
 use crate::actions::bulk::{Action, Selection};
 use crate::actions::saved_searches::Attributes;
-use crate::models::{FilterUnread, Sort, Tag};
+use crate::models::{FilterUnread, Sort, Source, Tag};
 use crate::services::search::{self, Search};
 use crate::support::query::Expr;
 
@@ -227,6 +229,57 @@ impl BulkRequest {
 
         Ok((bulk_selection(search, self.action, false)?, action))
     }
+}
+
+/// An archive file sent as a multipart form: the file, and where it came from.
+#[laravel::input]
+#[validate(anyone)]
+pub struct ArchiveUpload {
+    source: Option<Source>,
+    #[validate(required)]
+    file: UploadedFile,
+}
+
+impl ArchiveUpload {
+    /// The archive to store. `import` only labels archives from a one-time migration.
+    pub async fn into_archive(self) -> laravel::Result<NewArchive> {
+        let source = self.source.unwrap_or(Source::Upload);
+        if source == Source::Import {
+            invalid!(source => "The source field must be extension, server or upload.");
+        }
+
+        let contents = self.file.bytes().await?;
+        // A client that does not know the type (curl sends application/octet-stream) gets it
+        // sniffed from the first bytes...
+        let content_type = match self.file.client_content_type() {
+            Some(claimed) if !claimed.is_empty() && !claimed.starts_with("application/octet-stream") => {
+                claimed.to_owned()
+            }
+            _ => sniffed_type(self.file.content_type(), &contents),
+        };
+        let display_name = self.file.client_name().replace('\\', "/");
+        let display_name = display_name.rsplit('/').next().unwrap_or_default().to_owned();
+
+        Ok(NewArchive {
+            source,
+            content_type,
+            display_name,
+            contents,
+        })
+    }
+}
+
+fn sniffed_type(detected: Option<&str>, contents: &[u8]) -> String {
+    if let Some(detected) = detected {
+        return detected.to_owned();
+    }
+
+    let head = String::from_utf8_lossy(&contents[..contents.len().min(512)]).to_lowercase();
+    if head.contains("<!doctype html") || head.contains("<html") {
+        return "text/html".to_owned();
+    }
+
+    "application/octet-stream".to_owned()
 }
 
 /// The web UI's bulk request: the selected ids, or everything the list's current search matches.

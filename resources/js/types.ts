@@ -42,10 +42,23 @@ export interface Tag {
     count: number;
 }
 
+export interface Archive {
+    id: number;
+    source: 'extension' | 'server' | 'upload' | 'import';
+    content_type: string;
+    display_name: string;
+    file_size: number;
+    created_at: string;
+    view_url: string;
+    download_url: string;
+}
+
 /** A bookmark opened in a dialog; `bookmark` is null when it does not exist. */
 export interface Opened {
     id: number;
     bookmark: Bookmark | null;
+    /** Newest first. */
+    archives: Archive[];
 }
 
 /** The bookmark being added, and the one already saved under its URL, if any. */

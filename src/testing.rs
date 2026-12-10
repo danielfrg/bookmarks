@@ -6,6 +6,9 @@ pub fn create() -> Application {
     configure().create()
 }
 
+/// Files written by tests; not shared with the development data directory.
+pub const TEST_DATA_DIR: &str = "target/test-data";
+
 pub fn configure() -> ApplicationBuilder {
     crate::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
@@ -13,6 +16,7 @@ pub fn configure() -> ApplicationBuilder {
             ("APP_ENV", "testing"),
             ("APP_DEBUG", "true"),
             ("BCRYPT_ROUNDS", "4"),
+            ("BOOKMARKS_DATA_DIR", TEST_DATA_DIR),
             ("BROADCAST_CONNECTION", "discard"),
             ("CACHE_STORE", "memory"),
             ("DATABASE_URL", "sqlite::memory:"),

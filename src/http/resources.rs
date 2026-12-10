@@ -1,7 +1,7 @@
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::{ApiToken, Bookmark, FilterUnread, SavedSearch, Tag};
+use crate::models::{ApiToken, Archive, Bookmark, FilterUnread, SavedSearch, Source, Tag};
 
 /// The bookmark shape shared by the API's clients.
 #[derive(Serialize)]
@@ -24,6 +24,7 @@ pub struct BookmarkResource {
     pub reader_status: &'static str,
 }
 
+/// Needs the bookmark's tags and archives loaded (`Bookmark::detailed`, `load_details`).
 impl From<Bookmark> for BookmarkResource {
     fn from(bookmark: Bookmark) -> Self {
         let mut tags: Vec<String> = bookmark.tags.iter().map(|tag| tag.name.clone()).collect();
@@ -31,6 +32,13 @@ impl From<Bookmark> for BookmarkResource {
 
         Self {
             id: bookmark.id,
+            archive_count: bookmark.archives.len() as u64,
+            basic_capture_only: bookmark.has_only_basic_captures(),
+            latest_archive_url: bookmark
+                .latest_archive()
+                .map(|archive| format!("/archives/{}", archive.id))
+                .unwrap_or_default(),
+            reader_status: "none",
             url: bookmark.url,
             title: bookmark.title,
             description: bookmark.description,
@@ -42,10 +50,6 @@ impl From<Bookmark> for BookmarkResource {
             web_archive_url: bookmark.web_archive_url.unwrap_or_default(),
             date_added: bookmark.created_at,
             date_modified: bookmark.updated_at,
-            archive_count: 0,
-            basic_capture_only: false,
-            latest_archive_url: String::new(),
-            reader_status: "none",
         }
     }
 }
@@ -121,6 +125,33 @@ impl From<SavedSearch> for SavedSearchResource {
             order: saved.sort_order,
             date_created: saved.created_at,
             date_modified: saved.updated_at,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct ArchiveResource {
+    pub id: i64,
+    pub source: Source,
+    pub content_type: String,
+    pub display_name: String,
+    pub file_size: i64,
+    pub created_at: Timestamp,
+    pub view_url: String,
+    pub download_url: String,
+}
+
+impl From<Archive> for ArchiveResource {
+    fn from(archive: Archive) -> Self {
+        Self {
+            id: archive.id,
+            source: archive.source,
+            content_type: archive.content_type,
+            display_name: archive.display_name,
+            file_size: archive.file_size,
+            created_at: archive.created_at,
+            view_url: format!("/archives/{}", archive.id),
+            download_url: format!("/archives/{}/download", archive.id),
         }
     }
 }

@@ -33,7 +33,7 @@ pub async fn run(selection: Selection, action: Action) -> laravel::Result<u64> {
 
         let mut affected = 0;
         for id in ids {
-            let Some(bookmark) = Bookmark::query().with(Bookmark::tags).find(id).await? else {
+            let Some(bookmark) = Bookmark::detailed(Bookmark::query()).find(id).await? else {
                 continue;
             };
             apply(bookmark, &action).await?;

@@ -4,10 +4,11 @@ use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::bookmarks::{self, Saved, UrlTaken};
+use crate::http::handlers::api::archives::newest_first;
 use crate::http::handlers::api::bookmarks::saved_expr;
 use crate::http::handlers::api::saved_searches::in_order;
 use crate::http::requests::{EditBookmark, NewBookmark};
-use crate::http::resources::{BookmarkResource, TagResource};
+use crate::http::resources::{ArchiveResource, BookmarkResource, TagResource};
 use crate::models::{Bookmark, SavedSearch, Sort, Tag};
 use crate::services::search::{self, Search};
 use crate::support::query::Expr;
@@ -65,6 +66,7 @@ pub enum Listed {
 struct Opened {
     id: i64,
     bookmark: Option<BookmarkResource>,
+    archives: Vec<ArchiveResource>,
 }
 
 /// The bookmark being added, and the one already saved under its URL, if any.
@@ -269,11 +271,16 @@ async fn opened(id: Option<i64>) -> laravel::Result<Option<Opened>> {
         return Ok(None);
     };
 
-    let bookmark = Bookmark::query().with(Bookmark::tags).find(id).await?;
+    let bookmark = Bookmark::detailed(Bookmark::query()).find(id).await?;
+    let archives = match &bookmark {
+        Some(bookmark) => newest_first(bookmark).await?,
+        None => Vec::new(),
+    };
 
     Ok(Some(Opened {
         id,
         bookmark: bookmark.map(Into::into),
+        archives,
     }))
 }
 
@@ -286,8 +293,7 @@ async fn draft(query: &ListQuery) -> laravel::Result<Option<Draft>> {
     let existing = match url.as_str() {
         "" => None,
         url => {
-            Bookmark::query()
-                .with(Bookmark::tags)
+            Bookmark::detailed(Bookmark::query())
                 .filter(Bookmark::url_normalized.eq(url::normalize(url)))
                 .first()
                 .await?

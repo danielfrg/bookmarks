@@ -1,6 +1,8 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::middleware::LimitUploads;
 use laravel::{Application, inertia};
 
+use crate::config::bookmarks::Bookmarks;
 use crate::http::middleware::{HandleInertiaRequests, referrer_policy, require_api_token};
 use crate::routes;
 
@@ -10,11 +12,15 @@ pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
-        .with_routing(|routing, _| {
+        .with_routing(|routing, config| {
+            // Room for the largest archive allowed, plus the rest of the form...
+            let megabytes = config.section::<Bookmarks>().max_upload_mb as usize + 1;
+
             routing
-                .web(routes::web::routes)
-                .api(routes::api::routes)
+                .web(move |route| routes::web::routes(route, LimitUploads::megabytes(megabytes)))
+                .api(move |route| routes::api::routes(route, LimitUploads::megabytes(megabytes)))
                 .routes(routes::health::routes)
+                .routes(routes::files::routes)
                 .health("/healthz");
         })
         .with_middleware(|middleware, _| {

@@ -1,3 +1,4 @@
+pub mod archives;
 pub mod bookmark_checks;
 pub mod bookmarks;
 pub mod bulk_actions;

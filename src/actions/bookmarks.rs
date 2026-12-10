@@ -1,9 +1,9 @@
 use laravel::db;
 use laravel::errors::Status;
-use laravel::model::{Relation, create};
+use laravel::model::create;
 
 use crate::models::{Bookmark, Tag};
-use crate::services::search;
+use crate::services::{archive_files, search};
 use crate::support::url;
 
 /// The fields a caller may set; `None` leaves the field as it is.
@@ -53,15 +53,28 @@ pub async fn update(bookmark: Bookmark, url: Option<&str>, changes: Changes) -> 
     db::transaction(async |_| apply(bookmark, url, &changes).await).await
 }
 
-/// Deletes `bookmark`, its tag links and its search index row.
-pub async fn delete(bookmark: Bookmark) -> laravel::Result<()> {
+/// Deletes `bookmark` with its tag links, its archives (rows and files) and its search index row.
+pub async fn delete(mut bookmark: Bookmark) -> laravel::Result<()> {
+    bookmark.load(Bookmark::archives).await?;
+    let id = bookmark.id;
+    let files: Vec<String> = bookmark
+        .archives
+        .iter()
+        .map(|archive| archive.file_name.clone())
+        .collect();
+
     db::transaction(async |_| {
-        let id = bookmark.id;
         bookmark.delete().await?;
 
         search::remove(id).await
     })
-    .await
+    .await?;
+
+    // Only once the rows are gone for good...
+    for file in files {
+        archive_files::remove(&file).await?;
+    }
+    archive_files::remove_directory(id).await
 }
 
 async fn find_by_normalized_url(normalized: &str) -> laravel::Result<Option<Bookmark>> {
@@ -141,9 +154,7 @@ async fn with_tags(mut bookmark: Bookmark, names: Option<&[String]>) -> laravel:
 
     search::index(bookmark.id).await?;
 
-    bookmark
-        .load(Bookmark::tags.query(|tags| tags.order_by(Tag::name.asc())))
-        .await?;
+    bookmark.load_details().await?;
 
     Ok(bookmark)
 }

@@ -105,7 +105,7 @@ pub async fn store(_options: Query<SaveOptions>, Valid(input): Valid<NewBookmark
 }
 
 pub async fn show(mut bookmark: Bookmark) -> laravel::Result<Json<BookmarkResource>> {
-    bookmark.load(Bookmark::tags).await?;
+    bookmark.load_details().await?;
 
     Ok(Json(bookmark.into()))
 }

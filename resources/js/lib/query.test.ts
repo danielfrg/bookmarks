@@ -4,6 +4,7 @@ import {
     activeTagsOf,
     commitTagText,
     displayTitle,
+    formatBytes,
     groupTags,
     hostOf,
     syncSearchText,
@@ -70,4 +71,16 @@ test('commitTagText splits, lower-cases and dedupes', () => {
     const cur = ['a'];
     commitTagText(cur, 'b');
     assert.deepEqual(cur, ['a']);
+});
+
+test('formatBytes uses base 1024 with one decimal from KB up', () => {
+    assert.equal(formatBytes(0), '0 B');
+    assert.equal(formatBytes(512), '512 B');
+    assert.equal(formatBytes(1024), '1.0 KB');
+    assert.equal(formatBytes(2.4 * 1024 * 1024), '2.4 MB');
+    assert.equal(formatBytes(1.1 * 1024 ** 3), '1.1 GB');
+    assert.equal(formatBytes(1023), '1023 B');
+    assert.equal(formatBytes(-5), '0 B');
+    assert.equal(formatBytes(1048575), '1.0 MB');
+    assert.equal(formatBytes(1048575 - 1024), '1023.0 KB');
 });

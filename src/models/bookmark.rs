@@ -1,10 +1,10 @@
 use laravel::db::{self, Builder};
-use laravel::model::{BelongsToMany, Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsToMany, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::Tag;
+use crate::models::{Archive, Source, Tag};
 
 #[model]
 pub struct Bookmark {
@@ -27,6 +27,9 @@ pub struct Bookmark {
 
     #[belongs_to_many]
     pub tags: BelongsToMany<Tag>,
+
+    #[has_many]
+    pub archives: HasMany<Archive>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -57,6 +60,28 @@ impl Sort {
 }
 
 impl Bookmark {
+    /// Loads what a bookmark is shown with: its tags and its archives.
+    pub fn detailed(query: Builder<Bookmark>) -> Builder<Bookmark> {
+        query.with((Bookmark::tags, Bookmark::archives))
+    }
+
+    /// Loads the same on a bookmark already in hand.
+    pub async fn load_details(&mut self) -> laravel::Result<()> {
+        self.load((Bookmark::tags, Bookmark::archives)).await
+    }
+
+    /// The newest archive, as the details list them. Needs `archives` loaded.
+    pub fn latest_archive(&self) -> Option<&Archive> {
+        self.archives
+            .iter()
+            .max_by_key(|archive| (archive.created_at, archive.id))
+    }
+
+    /// At least one archive, and every one a basic server capture. Needs `archives` loaded.
+    pub fn has_only_basic_captures(&self) -> bool {
+        !self.archives.is_empty() && self.archives.iter().all(|archive| archive.source == Source::Server)
+    }
+
     /// Orders a list of bookmarks, with the id as a tie-breaker so pages are stable.
     pub fn sorted(query: Builder<Bookmark>, sort: Sort) -> Builder<Bookmark> {
         match sort {

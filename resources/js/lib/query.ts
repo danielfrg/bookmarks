@@ -68,3 +68,16 @@ export function commitTagText(current: string[], text: string): string[] {
     }
     return result;
 }
+
+/** "0 B", "512 B", "1.0 KB", "2.4 MB", "1.1 GB" (base 1024). */
+export function formatBytes(n: number): string {
+    if (!Number.isFinite(n) || n < 1024) return `${Math.max(0, Math.round(n || 0))} B`;
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    let v = n / 1024;
+    let i = 0;
+    while (i < units.length - 1 && Number(v.toFixed(1)) >= 1024) {
+        v /= 1024;
+        i++;
+    }
+    return `${v.toFixed(1)} ${units[i]}`;
+}

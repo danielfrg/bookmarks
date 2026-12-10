@@ -233,12 +233,12 @@ async fn opening_a_missing_bookmark_is_reported_in_props(app: Application) {
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("viewing", json!({ "id": 999, "bookmark": null }));
+        .equals("viewing", json!({ "id": 999, "bookmark": null, "archives": [] }));
     app.get("/?edit=999")
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("editing", json!({ "id": 999, "bookmark": null }));
+        .equals("editing", json!({ "id": 999, "bookmark": null, "archives": [] }));
     app.get("/?view=abc")
         .await
         .assert_ok()

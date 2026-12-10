@@ -1,7 +1,11 @@
 pub mod api;
+pub mod archive_downloads;
+pub mod archives;
 pub mod bookmarks;
 pub mod bulk_actions;
+pub mod favicons;
 pub mod health;
+pub mod previews;
 pub mod saved_search_orders;
 pub mod saved_searches;
 pub mod settings;
