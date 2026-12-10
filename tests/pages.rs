@@ -1,5 +1,6 @@
 use app::models::{Bookmark, Tag};
 use app::services::search;
+use laravel::http::client;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -229,16 +230,14 @@ async fn view_and_edit_add_the_opened_bookmark(app: Application) -> laravel::Res
 
 #[laravel::test]
 async fn opening_a_missing_bookmark_is_reported_in_props(app: Application) {
-    app.get("/?view=999")
-        .await
-        .assert_ok()
-        .assert_inertia()
-        .equals("viewing", json!({ "id": 999, "bookmark": null, "archives": [] }));
-    app.get("/?edit=999")
-        .await
-        .assert_ok()
-        .assert_inertia()
-        .equals("editing", json!({ "id": 999, "bookmark": null, "archives": [] }));
+    app.get("/?view=999").await.assert_ok().assert_inertia().equals(
+        "viewing",
+        json!({ "id": 999, "bookmark": null, "archives": [], "reader": null }),
+    );
+    app.get("/?edit=999").await.assert_ok().assert_inertia().equals(
+        "editing",
+        json!({ "id": 999, "bookmark": null, "archives": [], "reader": null }),
+    );
     app.get("/?view=abc")
         .await
         .assert_ok()
@@ -248,18 +247,25 @@ async fn opening_a_missing_bookmark_is_reported_in_props(app: Application) {
 
 #[laravel::test]
 async fn new_adds_a_draft(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with(
+        "example.com/*",
+        "<html><head><title>Fetched title</title><meta name=\"description\" content=\"Fetched description\"></head></html>",
+    );
     app.get("/?new=1")
         .await
         .assert_inertia()
-        .equals("draft", json!({ "url": "", "title": "", "existing": null }));
+        .equals("draft.url", "")
+        .equals("draft.existing", json!(null))
+        .equals("draft.metadata.title", "");
 
     app.get("/?new=1&url=https://example.com/a&title=A%20%26%20B")
         .await
         .assert_inertia()
-        .equals(
-            "draft",
-            json!({ "url": "https://example.com/a", "title": "A & B", "existing": null }),
-        );
+        .equals("draft.url", "https://example.com/a")
+        .equals("draft.title", "A & B")
+        .equals("draft.existing", json!(null))
+        .equals("draft.metadata.title", "Fetched title")
+        .equals("draft.metadata.description", "Fetched description");
 
     let bookmark = Bookmark::factory()
         .state(|bookmark, _| {
@@ -285,6 +291,7 @@ async fn new_adds_a_draft(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn a_partial_reload_of_a_dialog_skips_the_list(app: Application) -> laravel::Result<()> {
+    let _http = client::fake();
     Bookmark::factory().count(2).create().await?;
 
     let page = app.get("/?new=1&url=https://example.com/a").await.assert_inertia();

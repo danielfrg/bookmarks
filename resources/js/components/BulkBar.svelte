@@ -86,6 +86,9 @@
             <Button disabled={busy || count === 0} onclick={() => go('unread')}>Mark unread</Button>
             <Button disabled={busy || count === 0} onclick={() => open('tag')}>Add tags…</Button>
             <Button disabled={busy || count === 0} onclick={() => open('untag')}>Remove tags…</Button>
+            <Button disabled={busy || count === 0} onclick={() => go('refresh_metadata')}>Refresh metadata</Button>
+            <Button disabled={busy || count === 0} onclick={() => go('capture')}>Capture</Button>
+            <Button disabled={busy || count === 0} onclick={() => go('extract')}>Re-extract</Button>
             <Button
                 data-variant="destructive"
                 disabled={busy || count === 0 || !canDelete}

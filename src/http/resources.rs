@@ -1,7 +1,7 @@
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::{ApiToken, Archive, Bookmark, FilterUnread, SavedSearch, Source, Tag};
+use crate::models::{ApiToken, Archive, Bookmark, FilterUnread, ReaderStatus, SavedSearch, Source, Tag};
 
 /// The bookmark shape shared by the API's clients.
 #[derive(Serialize)]
@@ -21,7 +21,7 @@ pub struct BookmarkResource {
     pub archive_count: u64,
     pub basic_capture_only: bool,
     pub latest_archive_url: String,
-    pub reader_status: &'static str,
+    pub reader_status: ReaderStatus,
 }
 
 /// Needs the bookmark's tags and archives loaded (`Bookmark::detailed`, `load_details`).
@@ -38,7 +38,7 @@ impl From<Bookmark> for BookmarkResource {
                 .latest_archive()
                 .map(|archive| format!("/archives/{}", archive.id))
                 .unwrap_or_default(),
-            reader_status: "none",
+            reader_status: bookmark.reader_status,
             url: bookmark.url,
             title: bookmark.title,
             description: bookmark.description,

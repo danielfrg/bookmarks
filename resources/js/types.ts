@@ -14,6 +14,8 @@ export interface ListFilters {
 export interface Dialog {
     view?: number;
     edit?: number;
+    /** The bookmark open in the reader. */
+    read?: number;
     create?: { url: string; title: string };
 }
 
@@ -59,6 +61,29 @@ export interface Opened {
     bookmark: Bookmark | null;
     /** Newest first. */
     archives: Archive[];
+    /** Null when nothing was ever extracted. */
+    reader: ReaderInfo | null;
+}
+
+export type ReaderStatus = 'ok' | 'failed' | 'none';
+
+/** A bookmark's reader text without the text. */
+export interface ReaderInfo {
+    status: ReaderStatus;
+    error: string;
+    word_count: number;
+    extracted_at: string;
+}
+
+/** A bookmark opened in the reader; `bookmark` is null when it does not exist. */
+export interface Reading {
+    id: number;
+    bookmark: Bookmark | null;
+    status: ReaderStatus;
+    error: string;
+    markdown: string;
+    word_count: number;
+    extracted_at: string | null;
 }
 
 /** The bookmark being added, and the one already saved under its URL, if any. */
@@ -66,6 +91,8 @@ export interface Draft {
     url: string;
     title: string;
     existing: Bookmark | null;
+    /** What the page says about itself; empty when it could not be fetched. */
+    metadata: { title: string; description: string; preview_image_url: string };
 }
 
 export interface SavedSearch {
@@ -81,7 +108,7 @@ export interface SavedSearch {
     date_modified: string;
 }
 
-export type BulkAction = 'delete' | 'tag' | 'untag' | 'read' | 'unread';
+export type BulkAction = 'delete' | 'tag' | 'untag' | 'read' | 'unread' | 'refresh_metadata' | 'capture' | 'extract';
 
 export interface ApiToken {
     id: number;

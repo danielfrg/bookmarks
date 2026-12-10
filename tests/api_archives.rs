@@ -85,6 +85,7 @@ async fn an_uploaded_archive_is_stored_listed_and_served(app: Application) {
 #[laravel::test]
 async fn the_bookmark_reports_its_archives(app: Application) {
     let api = Api::new(&app).await;
+    let _http = laravel::http::client::fake();
     let id = bookmark(&api).await;
     let path = format!("/api/bookmarks/{id}");
 

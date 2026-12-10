@@ -2,6 +2,8 @@ use laravel::db;
 use laravel::errors::Status;
 use laravel::model::create;
 
+use crate::config::bookmarks::Bookmarks;
+use crate::jobs::{CapturePage, FetchMetadata, remove_preview_if_unused};
 use crate::models::{Bookmark, Tag};
 use crate::services::{archive_files, search};
 use crate::support::url;
@@ -26,8 +28,54 @@ pub enum Saved {
 #[status(409)]
 pub struct UrlTaken;
 
-/// Creates the bookmark for `url`, or applies `changes` to the one whose normalized URL matches.
+/// Whether the server saves a basic capture of the page when a bookmark is saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Capture {
+    /// Capture a new bookmark, and an existing one that has no archive yet.
+    Server,
+    None,
+}
+
+/// Creates the bookmark for `url`, or applies `changes` to the one whose normalized URL matches,
+/// and queues the usual background work.
 pub async fn save(url: &str, changes: Changes) -> laravel::Result<Saved> {
+    save_with(url, changes, Capture::Server).await
+}
+
+/// Like `save`, with a choice about capturing the page.
+pub async fn save_with(url: &str, changes: Changes, capture: Capture) -> laravel::Result<Saved> {
+    let saved = store(url, changes).await?;
+
+    match &saved {
+        Saved::Created(bookmark) => {
+            FetchMetadata {
+                bookmark_id: bookmark.id,
+            }
+            .dispatch()
+            .await?;
+            if capture == Capture::Server {
+                CapturePage {
+                    bookmark_id: bookmark.id,
+                }
+                .dispatch()
+                .await?;
+            }
+        }
+        Saved::Merged(bookmark) => {
+            if capture == Capture::Server && bookmark.archives.is_empty() {
+                CapturePage {
+                    bookmark_id: bookmark.id,
+                }
+                .dispatch()
+                .await?;
+            }
+        }
+    }
+
+    Ok(saved)
+}
+
+async fn store(url: &str, changes: Changes) -> laravel::Result<Saved> {
     let normalized = url::normalize(url);
 
     if let Some(existing) = find_by_normalized_url(&normalized).await? {
@@ -56,7 +104,7 @@ pub async fn update(bookmark: Bookmark, url: Option<&str>, changes: Changes) -> 
 /// Deletes `bookmark` with its tag links, its archives (rows and files) and its search index row.
 pub async fn delete(mut bookmark: Bookmark) -> laravel::Result<()> {
     bookmark.load(Bookmark::archives).await?;
-    let id = bookmark.id;
+    let (id, preview) = (bookmark.id, bookmark.preview_file.clone());
     let files: Vec<String> = bookmark
         .archives
         .iter()
@@ -74,7 +122,13 @@ pub async fn delete(mut bookmark: Bookmark) -> laravel::Result<()> {
     for file in files {
         archive_files::remove(&file).await?;
     }
-    archive_files::remove_directory(id).await
+    archive_files::remove_directory(id).await?;
+
+    if let Some(preview) = preview {
+        remove_preview_if_unused(&preview, laravel::config().section::<Bookmarks>()).await?;
+    }
+
+    Ok(())
 }
 
 async fn find_by_normalized_url(normalized: &str) -> laravel::Result<Option<Bookmark>> {

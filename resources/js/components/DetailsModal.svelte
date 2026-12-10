@@ -9,10 +9,10 @@
     import Spinner from '@/components/Spinner.svelte';
     import SwitchField from '@/components/SwitchField.svelte';
     import TagButton from '@/components/TagButton.svelte';
-    import { formatTimestamp } from '@/lib/format';
+    import { formatRelativeTime, formatTimestamp } from '@/lib/format';
     import { listQuery } from '@/lib/list-url';
     import { displayTitle, formatBytes } from '@/lib/query';
-    import { showDialog, showList } from '@/lib/visit';
+    import { DIALOG_PROPS, showDialog, showList } from '@/lib/visit';
     import type { Archive, ListFilters, Opened } from '@/types';
 
     interface Props {
@@ -56,6 +56,33 @@
             },
         );
     }
+    // Capture and extraction happen in the background: ask, then say it was queued.
+    let queued = $state('');
+    function request(work: 'capture' | 'reader/extract', message: string) {
+        busy = true;
+        actionError = '';
+        router.post(
+            `/bookmarks/${viewing.id}/${work}${here}`,
+            {},
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => (queued = message),
+                onError: (errors) => (actionError = firstError(errors)),
+                onFinish: () => (busy = false),
+            },
+        );
+    }
+    let refreshing = $state(false);
+    function refresh() {
+        refreshing = true;
+        router.reload({
+            only: DIALOG_PROPS,
+            onSuccess: () => (queued = ''),
+            onFinish: () => (refreshing = false),
+        });
+    }
+
     function deleteArchive(archive: Archive) {
         busy = true;
         actionError = '';
@@ -202,6 +229,9 @@
                     </ul>
                 {/if}
                 <div class="d-actions">
+                    <Button data-size="sm" disabled={busy} onclick={() => request('capture', 'Capture queued')}
+                        >Capture again on server</Button
+                    >
                     <FileInput value={[]} onValueChange={onFiles} disabled={busy || uploading}>
                         <FileInputTrigger data-size="sm"
                             >{#if uploading}<Spinner size={12} label="Uploading" />{/if}Upload file</FileInputTrigger
@@ -217,7 +247,37 @@
                                 >{/snippet}
                         </Button>
                     {/if}
+                    {#if queued === 'Capture queued'}<span class="small muted" role="status">{queued}</span>{/if}
                 </div>
+            </section>
+
+            <section>
+                <h3 class="d-label">Reader text</h3>
+                <div class="d-box reader-box">
+                    <div class="reader-line">
+                        {#if viewing.reader?.status === 'ok'}
+                            <span
+                                >{viewing.reader.word_count.toLocaleString()} words · extracted
+                                {formatRelativeTime(viewing.reader.extracted_at)}</span
+                            >
+                        {:else if viewing.reader?.status === 'failed'}
+                            <span class="reader-fail">{viewing.reader.error || 'Extraction failed'}</span>
+                        {:else}
+                            <span class="muted">Not extracted yet</span>
+                        {/if}
+                    </div>
+                    {#if viewing.reader?.status === 'ok'}
+                        <Button data-size="sm" onclick={() => showDialog(filters, { read: viewing.id })}>Read</Button>
+                    {/if}
+                    <Button
+                        data-size="sm"
+                        disabled={busy || viewing.archives.length === 0}
+                        title={viewing.archives.length === 0 ? 'Needs an archive first' : undefined}
+                        onclick={() => request('reader/extract', 'Re-extract queued')}>Re-extract</Button
+                    >
+                    <Button data-size="sm" disabled={refreshing} onclick={refresh}>Refresh</Button>
+                </div>
+                {#if queued === 'Re-extract queued'}<p class="small muted" role="status">{queued}</p>{/if}
             </section>
 
             <section>

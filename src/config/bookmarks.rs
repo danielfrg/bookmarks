@@ -12,6 +12,17 @@ pub struct Bookmarks {
     /// The largest archive accepted, uncompressed, in megabytes.
     #[env("BOOKMARKS_MAX_UPLOAD_MB", default = 100)]
     pub max_upload_mb: u64,
+
+    /// Favicon URL template containing `{url}`; empty turns favicons off.
+    #[env(
+        "BOOKMARKS_FAVICON_PROVIDER",
+        default = "https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url={url}&size=32"
+    )]
+    pub favicon_provider: String,
+
+    /// Lets the server fetch private and loopback addresses. Off outside development.
+    #[env("BOOKMARKS_ALLOW_PRIVATE_FETCH", default = false)]
+    pub allow_private_fetch: bool,
 }
 
 impl Bookmarks {

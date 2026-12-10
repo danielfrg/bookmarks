@@ -57,7 +57,6 @@ pub enum Capture {
 #[laravel::query]
 pub struct SaveOptions {
     #[default = Capture::Server]
-    #[allow(dead_code)]
     capture: Capture,
 }
 
@@ -95,10 +94,14 @@ pub async fn index(Query(query): Query<ListQuery>) -> laravel::Result<Json<Bookm
     Ok(Json(BookmarkList { count, results }))
 }
 
-pub async fn store(_options: Query<SaveOptions>, Valid(input): Valid<NewBookmark>) -> laravel::Result<Response> {
+pub async fn store(Query(options): Query<SaveOptions>, Valid(input): Valid<NewBookmark>) -> laravel::Result<Response> {
     let (url, changes) = input.into_parts();
+    let capture = match options.capture {
+        Capture::Server => bookmarks::Capture::Server,
+        Capture::None => bookmarks::Capture::None,
+    };
 
-    Ok(match bookmarks::save(&url, changes).await? {
+    Ok(match bookmarks::save_with(&url, changes, capture).await? {
         Saved::Created(bookmark) => Created(BookmarkResource::from(bookmark)).into_response(),
         Saved::Merged(bookmark) => Json(BookmarkResource::from(bookmark)).into_response(),
     })

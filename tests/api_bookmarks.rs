@@ -1,5 +1,6 @@
 use app::models::{Bookmark, Tag};
 use app::services::search;
+use laravel::http::client;
 use laravel::model::update;
 use laravel::testing::prelude::*;
 
@@ -419,6 +420,7 @@ async fn the_list_breaks_ties_by_id(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn check_reports_an_existing_bookmark(app: Application) {
     let api = Api::new(&app).await;
+    let _http = client::fake().with("*", 404);
     api.get("/api/bookmarks/check?url=https://example.com/Page/?b=2%26a=1")
         .await
         .assert_ok()

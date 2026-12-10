@@ -24,7 +24,8 @@ pub fn configure() -> ApplicationBuilder {
             ("INERTIA_SSR", "false"),
             ("MAIL_MAILER", "log"),
             ("OTEL_SDK_DISABLED", "true"),
-            ("QUEUE_CONNECTION", "sync"),
+            // Saving a bookmark queues fetches of its page; tests run a job on purpose, with `app.job`.
+            ("QUEUE_CONNECTION", "discard"),
             ("SEARCH_ENGINE", "database"),
             ("SESSION_DRIVER", "memory"),
             ("SMS_SENDER", "log"),

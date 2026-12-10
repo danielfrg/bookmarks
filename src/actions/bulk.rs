@@ -1,6 +1,7 @@
 use laravel::db;
 
 use crate::actions::bookmarks::{self, Changes};
+use crate::jobs::{CapturePage, ExtractReaderText, FetchMetadata};
 use crate::models::{Bookmark, Tag};
 use crate::services::search::Search;
 
@@ -13,6 +14,12 @@ pub enum Action {
     /// Remove these (normalized) tags.
     Untag(Vec<String>),
     Delete,
+    /// Fetch the page's title, description, favicon and preview again.
+    RefreshMetadata,
+    /// Save a new basic capture.
+    Capture,
+    /// Extract the reader text again.
+    Extract,
 }
 
 /// Which bookmarks: the listed ones, or everything a search matches.
@@ -46,8 +53,12 @@ pub async fn run(selection: Selection, action: Action) -> laravel::Result<u64> {
 }
 
 async fn apply(bookmark: Bookmark, action: &Action) -> laravel::Result<()> {
+    let bookmark_id = bookmark.id;
     let changes = match action {
         Action::Delete => return bookmarks::delete(bookmark).await,
+        Action::RefreshMetadata => return FetchMetadata { bookmark_id }.dispatch().await.map(drop),
+        Action::Capture => return CapturePage { bookmark_id }.dispatch().await.map(drop),
+        Action::Extract => return ExtractReaderText { bookmark_id }.dispatch().await.map(drop),
         Action::MarkRead => Changes {
             unread: Some(false),
             ..Default::default()

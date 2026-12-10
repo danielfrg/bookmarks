@@ -1,15 +1,18 @@
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
+use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::bookmarks::{self, Saved, UrlTaken};
 use crate::http::handlers::api::archives::newest_first;
+use crate::http::handlers::api::bookmark_checks::page_metadata;
 use crate::http::handlers::api::bookmarks::saved_expr;
 use crate::http::handlers::api::saved_searches::in_order;
 use crate::http::requests::{EditBookmark, NewBookmark};
 use crate::http::resources::{ArchiveResource, BookmarkResource, TagResource};
-use crate::models::{Bookmark, SavedSearch, Sort, Tag};
+use crate::models::{Bookmark, ReaderStatus, ReaderText, SavedSearch, Sort, Tag};
+use crate::services::metadata::Metadata;
 use crate::services::search::{self, Search};
 use crate::support::query::Expr;
 use crate::support::url;
@@ -39,6 +42,7 @@ pub struct ListQuery {
     saved: Option<i64>,
     view: Option<i64>,
     edit: Option<i64>,
+    read: Option<i64>,
     new: Option<String>,
     url: Option<String>,
     title: Option<String>,
@@ -67,6 +71,28 @@ struct Opened {
     id: i64,
     bookmark: Option<BookmarkResource>,
     archives: Vec<ArchiveResource>,
+    reader: Option<ReaderInfo>,
+}
+
+/// A bookmark's reader text without the text.
+#[derive(Serialize)]
+struct ReaderInfo {
+    status: ReaderStatus,
+    error: String,
+    word_count: i64,
+    extracted_at: Timestamp,
+}
+
+/// A bookmark opened in the reader; `bookmark` is null when it doesn't exist.
+#[derive(Serialize)]
+struct Reading {
+    id: i64,
+    bookmark: Option<BookmarkResource>,
+    status: ReaderStatus,
+    error: String,
+    markdown: String,
+    word_count: i64,
+    extracted_at: Option<Timestamp>,
 }
 
 /// The bookmark being added, and the one already saved under its URL, if any.
@@ -75,6 +101,8 @@ struct Draft {
     url: String,
     title: String,
     existing: Option<BookmarkResource>,
+    /// What the page says about itself, to prefill the form. Empty when it cannot be fetched.
+    metadata: Metadata,
 }
 
 impl ListQuery {
@@ -127,6 +155,7 @@ impl ListQuery {
         Self {
             view: None,
             edit: None,
+            read: None,
             new: None,
             url: None,
             title: None,
@@ -157,6 +186,9 @@ impl ListQuery {
         }
         if let Some(id) = self.edit {
             pairs.push(("edit", id.to_string()));
+        }
+        if let Some(id) = self.read {
+            pairs.push(("read", id.to_string()));
         }
         if self.is_adding() {
             pairs.push(("new", "1".to_owned()));
@@ -209,6 +241,7 @@ pub async fn index(Query(query): Query<ListQuery>) -> laravel::Result<Response> 
     let viewing = opened(query.view).await?;
     let editing = opened(query.edit).await?;
     let draft = draft(&query).await?;
+    let reading = reading(query.read).await?;
 
     let offset = (query.page - 1) * PAGE_SIZE;
     let bookmarks = inertia::try_lazy(move || page_of(search, total, offset));
@@ -228,6 +261,7 @@ pub async fn index(Query(query): Query<ListQuery>) -> laravel::Result<Response> 
             viewing,
             editing,
             draft,
+            reading,
         },
     )
     .into_response())
@@ -277,10 +311,39 @@ async fn opened(id: Option<i64>) -> laravel::Result<Option<Opened>> {
         None => Vec::new(),
     };
 
+    let reader = ReaderText::first_where(ReaderText::bookmark_id.eq(id))
+        .await?
+        .map(|text| ReaderInfo {
+            status: text.status,
+            error: text.error,
+            word_count: text.word_count,
+            extracted_at: text.extracted_at,
+        });
+
     Ok(Some(Opened {
         id,
         bookmark: bookmark.map(Into::into),
         archives,
+        reader,
+    }))
+}
+
+async fn reading(id: Option<i64>) -> laravel::Result<Option<Reading>> {
+    let Some(id) = id else {
+        return Ok(None);
+    };
+
+    let bookmark = Bookmark::detailed(Bookmark::query()).find(id).await?;
+    let text = ReaderText::first_where(ReaderText::bookmark_id.eq(id)).await?;
+
+    Ok(Some(Reading {
+        id,
+        bookmark: bookmark.map(Into::into),
+        status: text.as_ref().map_or(ReaderStatus::None, |text| text.status),
+        error: text.as_ref().map(|text| text.error.clone()).unwrap_or_default(),
+        word_count: text.as_ref().map_or(0, |text| text.word_count),
+        extracted_at: text.as_ref().map(|text| text.extracted_at),
+        markdown: text.map(|text| text.markdown).unwrap_or_default(),
     }))
 }
 
@@ -300,10 +363,17 @@ async fn draft(query: &ListQuery) -> laravel::Result<Option<Draft>> {
         }
     };
 
+    // Only a new page is looked up: an existing bookmark already has its own title.
+    let metadata = match (&existing, url.as_str()) {
+        (None, url) if url.starts_with("http://") || url.starts_with("https://") => page_metadata(url).await,
+        _ => Metadata::default(),
+    };
+
     Ok(Some(Draft {
         url,
         title: query.title.clone().unwrap_or_default(),
         existing: existing.map(Into::into),
+        metadata,
     }))
 }
 

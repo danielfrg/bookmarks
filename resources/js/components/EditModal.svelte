@@ -86,6 +86,19 @@
         });
     });
 
+    // A new page fills the title and description the user has not touched with what it says about
+    // itself.
+    let prefilledFor = '';
+    $effect(() => {
+        if (mode !== 'create' || !draft || existing || draft.url !== form.url.trim() || prefilledFor === draft.url) return;
+        const found = draft.metadata;
+        prefilledFor = draft.url;
+        untrack(() => {
+            if (!touched.has('title') && found.title) form.title = found.title;
+            if (!touched.has('description') && found.description) form.description = found.description;
+        });
+    });
+
     function runCheck(): Promise<void> {
         clearTimeout(timer);
         const url = form.url.trim();

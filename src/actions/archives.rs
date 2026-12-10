@@ -3,6 +3,7 @@ use laravel::model::create;
 use laravel::str;
 
 use crate::config::bookmarks::Bookmarks;
+use crate::jobs::ExtractReaderText;
 use crate::models::{Archive, Bookmark, Source};
 use crate::services::archive_files;
 
@@ -22,7 +23,7 @@ pub struct TooLarge {
     limit_mb: u64,
 }
 
-/// Stores the file gzipped on disk and records it.
+/// Stores the file gzipped on disk, records it, and queues the extraction of its reader text.
 pub async fn add(bookmark: &Bookmark, new: NewArchive) -> laravel::Result<Archive> {
     let limits = laravel::config().section::<Bookmarks>().clone();
     if new.contents.len() as u64 > limits.max_upload_bytes() {
@@ -55,11 +56,18 @@ pub async fn add(bookmark: &Bookmark, new: NewArchive) -> laravel::Result<Archiv
     .await;
 
     // A file without a row would never be cleaned up...
-    if created.is_err() {
+    let Ok(archive) = created else {
         archive_files::remove(&file_name).await?;
-    }
+        return created;
+    };
 
-    created
+    ExtractReaderText {
+        bookmark_id: bookmark.id,
+    }
+    .dispatch()
+    .await?;
+
+    Ok(archive)
 }
 
 /// Removes the archive and its file.

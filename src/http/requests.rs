@@ -136,6 +136,9 @@ pub enum BulkAction {
     Untag,
     Read,
     Unread,
+    RefreshMetadata,
+    Capture,
+    Extract,
 }
 
 impl BulkAction {
@@ -152,6 +155,9 @@ impl BulkAction {
             Self::Untag => Action::Untag(tags),
             Self::Read => Action::MarkRead,
             Self::Unread => Action::MarkUnread,
+            Self::RefreshMetadata => Action::RefreshMetadata,
+            Self::Capture => Action::Capture,
+            Self::Extract => Action::Extract,
         })
     }
 }

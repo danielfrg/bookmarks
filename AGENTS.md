@@ -26,7 +26,8 @@ section when the port is complete.
 - `src/actions/` — Rules shared by more than one caller (saving and updating bookmarks, bulk actions, saved searches, renaming tags, creating and verifying API tokens).
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/models/` — Database models and factories.
-- `src/services/` — `search.rs`: the full-text index and bookmark search; `archive_files.rs`: gzipped archive files on disk; `images.rs`: serving favicons and previews.
+- `src/services/` — `search.rs`: the full-text index and bookmark search; `archive_files.rs`: gzipped archive files on disk; `images.rs`: favicons and previews; `fetch.rs`: the HTTP client for pages, which only connects to public addresses; `metadata.rs`, `capture.rs`, `reader.rs`: page metadata, basic captures and reader text.
+- `src/jobs/` — Background work, run by `queue:work`: `FetchMetadata`, `CapturePage`, `ExtractReaderText`.
 - `src/support/` — Framework-free helpers: URL normalization, and the search query language in `query/`.
 - `src/config/` — Application configuration structs; `bookmarks.rs` holds the app's own settings (`BOOKMARKS_*`).
 - `src/console/` — Console commands.
@@ -36,7 +37,7 @@ section when the port is complete.
 - `resources/js/components/` — Shared Svelte components.
 - `resources/js/lib/` — Frontend helpers.
 - `resources/js/design-system/` — Synced design system; never edited by hand.
-- `tests/` — Feature and direct component tests (`#[laravel::test]`). Tests run on an in-memory SQLite database, set in `src/testing.rs`. API tests make their requests through `tests/common`'s `Api`, which sends a valid token.
+- `tests/` — Feature and direct component tests (`#[laravel::test]`). Tests run on an in-memory SQLite database, set in `src/testing.rs`. API tests make their requests through `tests/common`'s `Api`, which sends a valid token. Queued jobs are discarded in tests: run one with `app.job(..)`, assert on dispatch with `queue::fake()`, and fake outgoing HTTP with `client::fake()` in any test that looks up a page.
 - `extension/` — Chrome extension (WXT + Svelte 5), its own package.
   `extension/src/design-system/` is synced from the shared design system and is never
   edited by hand (change it there and run its sync).
@@ -72,7 +73,8 @@ section when the port is complete.
   a token it is sent must verify.
 - MCP and the HTTP API share one service layer and validation.
 - Agents get reader text (paged markdown), never raw archive HTML.
-- Server-side fetches must block non-public addresses.
+- Server-side fetches must block non-public addresses: every fetch of a page or its resources goes through `services::fetch::Fetcher`, never through the framework's shared HTTP client.
+- Background jobs are not edits: they must not change a bookmark's modified time, so they write with plain queries instead of `update!`.
 - Archive files live on disk (gzipped) in the data directory, not in the database.
 
 ## Commands

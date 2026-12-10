@@ -8,7 +8,7 @@ use laravel::model::Relation;
 use crate::models::{Archive, Bookmark, Sort, Source, Tag};
 use crate::support::query::{self, Expr, MAX_QUERY_LENGTH};
 
-/// Rewrites the index row of a bookmark from its current fields and tag names. Call it in the
+/// Rewrites the index row of a bookmark from its current fields, tag names and reader text. Call it in the
 /// same transaction as the write that changed them.
 pub async fn index(bookmark_id: i64) -> laravel::Result<()> {
     remove(bookmark_id).await?;
@@ -18,7 +18,7 @@ pub async fn index(bookmark_id: i64) -> laravel::Result<()> {
          SELECT b.id, b.title, b.description, b.notes, b.url,
             COALESCE((SELECT group_concat(t.name, ' ') FROM tags t
                 JOIN bookmark_tag bt ON bt.tag_id = t.id WHERE bt.bookmark_id = b.id), ''),
-            ''
+            COALESCE((SELECT r.markdown FROM reader_texts r WHERE r.bookmark_id = b.id), '')
          FROM bookmarks b WHERE b.id = {bookmark_id}"
     )
     .insert()

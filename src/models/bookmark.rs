@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Archive, Source, Tag};
+use crate::models::{Archive, ReaderStatus, Source, Tag};
 
 #[model]
 pub struct Bookmark {
@@ -22,6 +22,8 @@ pub struct Bookmark {
     pub favicon_file: Option<String>,
     pub preview_file: Option<String>,
     pub web_archive_url: Option<String>,
+    #[default]
+    pub reader_status: ReaderStatus,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -80,6 +82,14 @@ impl Bookmark {
     /// At least one archive, and every one a basic server capture. Needs `archives` loaded.
     pub fn has_only_basic_captures(&self) -> bool {
         !self.archives.is_empty() && self.archives.iter().all(|archive| archive.source == Source::Server)
+    }
+
+    /// The newest archive reader text can be extracted from. Needs `archives` loaded.
+    pub fn latest_readable_archive(&self) -> Option<&Archive> {
+        self.archives
+            .iter()
+            .filter(|archive| archive.is_readable())
+            .max_by_key(|archive| (archive.created_at, archive.id))
     }
 
     /// Orders a list of bookmarks, with the id as a tie-breaker so pages are stable.

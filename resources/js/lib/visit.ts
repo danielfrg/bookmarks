@@ -3,7 +3,7 @@ import { listUrl } from '@/lib/list-url';
 import type { Dialog, ListFilters } from '@/types';
 
 /** The props that describe the open dialog; reloading only these leaves the list untouched. */
-export const DIALOG_PROPS = ['viewing', 'editing', 'draft'];
+export const DIALOG_PROPS = ['viewing', 'editing', 'draft', 'reading'];
 
 /** Shows the list with these filters and no dialog. */
 export function showList(filters: ListFilters): void {

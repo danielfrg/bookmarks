@@ -12,6 +12,7 @@ export function listQuery(filters: ListFilters, dialog: Dialog = {}): string {
     if (filters.page > 1) params.set('page', String(filters.page));
     if (dialog.view !== undefined) params.set('view', String(dialog.view));
     if (dialog.edit !== undefined) params.set('edit', String(dialog.edit));
+    if (dialog.read !== undefined) params.set('read', String(dialog.read));
     if (dialog.create) {
         params.set('new', '1');
         if (dialog.create.url) params.set('url', dialog.create.url);

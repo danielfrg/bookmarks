@@ -2,7 +2,8 @@ use laravel::http::middleware::LimitUploads;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    archives, bookmarks, bulk_actions, saved_search_orders, saved_searches, settings, tags, tokens,
+    archives, bookmarks, bulk_actions, captures, reader_extractions, saved_search_orders, saved_searches, settings,
+    tags, tokens,
 };
 
 pub fn routes(route: &mut Router, uploads: LimitUploads) {
@@ -15,6 +16,8 @@ pub fn routes(route: &mut Router, uploads: LimitUploads) {
         .post("/bookmarks/{bookmark}/archives", archives::store)
         .middleware(uploads);
     route.delete("/archives/{archive}", archives::destroy);
+    route.post("/bookmarks/{bookmark}/capture", captures::store);
+    route.post("/bookmarks/{bookmark}/reader/extract", reader_extractions::store);
 
     route.get("/tags", tags::index);
     route.patch("/tags/{tag}", tags::update);
