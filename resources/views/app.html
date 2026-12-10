@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <script src="/preferences.js"></script>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+
+        {{ vite("resources/js/app.ts", "resources/js/pages/" ~ page.component ~ ".svelte") }}
+        {{ inertia_head }}
+    </head>
+    <body>
+        {{ inertia }}
+    </body>
+</html>

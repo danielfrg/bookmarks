@@ -6,7 +6,7 @@ consistent vocabulary instead of one-off styling.
 ## Component Rules
 
 - The look comes from the shared design system (Cadence theme), synced into
-  `frontend/src/design-system/` (`theme/`, plus the `table` and `theme-toggle`
+  `resources/js/design-system/` (`theme/`, plus the `table` and `theme-toggle`
   components). That folder is never edited by hand: change it in the
   design-system repo and run `pnpm sync` there.
 - Controls are `@ui-sdk/svelte` components (pinned exact, with `@ui-sdk/core`).

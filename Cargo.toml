@@ -1,0 +1,38 @@
+[package]
+name = "bookmarks"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+# Keep `app` as the library name when renaming the package.
+[lib]
+name = "app"
+
+[dependencies]
+dom_smoothie = "0.20.0"
+ego-tree = "0.11.1"
+flate2 = "1.1.11"
+hex = "0.4.3"
+htmd = "0.7.0"
+idna = "1.1.0"
+laravel-rust = { version = "0.3", features = ["database-sqlite"] }
+lol_html = "3.0.3"
+mimalloc = "0.1"
+pdf-extract = "0.12.1"
+rusqlite = "0.43.0"
+scraper = "0.29.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11.3"
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net"] }
+tracing = "0.1"
+url = "2.5.9"
+
+# Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
