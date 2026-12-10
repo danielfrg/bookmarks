@@ -21,6 +21,7 @@ pub fn configure() -> ApplicationBuilder {
                 .api(move |route| routes::api::routes(route, LimitUploads::megabytes(megabytes)))
                 .routes(routes::health::routes)
                 .routes(routes::files::routes)
+                .routes(routes::mcp::routes)
                 .health("/healthz");
         })
         .with_middleware(|middleware, _| {

@@ -19,7 +19,7 @@ section when the port is complete.
 ## Project Layout
 
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, routing, and middleware.
-- `src/routes/` — Route definitions (`web.rs`, `api.rs`, and `health.rs` and `files.rs`, which run outside both groups).
+- `src/routes/` — Route definitions (`web.rs`, `api.rs`, and `health.rs`, `files.rs` and `mcp.rs`, which run outside both groups).
 - `src/http/handlers/` — Request handlers organized by resource. Handlers at the top level serve the web UI and return Inertia pages; handlers in `api/` serve `/api` and return JSON resources.
 - `src/http/requests.rs` — Validated input structs shared by the web and API handlers (`NewBookmark`, `EditBookmark`, `RenameTag`).
 - `src/http/resources.rs` — The JSON shapes of the API (`BookmarkResource`, `TagResource`); models are never returned directly.
@@ -27,6 +27,7 @@ section when the port is complete.
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/models/` — Database models and factories. `Settings` is a single row, read with `Settings::current()`.
 - `src/services/` — `search.rs`: the full-text index and bookmark search; `archive_files.rs`: gzipped archive files on disk; `images.rs`: favicons and previews; `fetch.rs`: the HTTP client for pages, which only connects to public addresses; `metadata.rs`, `capture.rs`, `reader.rs`: page metadata, basic captures and reader text; `netscape.rs`: reading and writing Netscape bookmark files.
+- `src/mcp/` — The MCP endpoint: `mod.rs` answers JSON-RPC messages (stateless, one answer per POST), `tools.rs` holds the tools and their schemas.
 - `src/jobs/` — Background work, run by `queue:work`: `FetchMetadata`, `CapturePage`, `ExtractReaderText`, `SaveToWayback`.
 - `src/support/` — Framework-free helpers: URL normalization, auto-tagging rules, and the search query language in `query/`.
 - `src/config/` — Application configuration structs; `bookmarks.rs` holds the app's own settings (`BOOKMARKS_*`).
@@ -69,9 +70,10 @@ section when the port is complete.
   checked by the `require_api_token` middleware on the `api` group. Tokens are created
   and revoked only in the web UI (Settings → API, web routes `POST /tokens` and
   `DELETE /tokens/{id}`); no token route exists under `/api`. Only a token's SHA-256
-  is stored, and the plaintext is shown once. MCP is open on its allowed hosts, but
-  a token it is sent must verify.
-- MCP and the HTTP API share one service layer and validation.
+  is stored, and the plaintext is shown once. MCP is open on its allowed hosts (localhost and
+  `BOOKMARKS_MCP_ALLOWED_HOSTS`, checked by the `protect_mcp` middleware), but a token it
+  is sent must verify.
+- MCP and the HTTP API share one service layer and validation: an MCP tool calls the same actions and services, and never queries around them.
 - Agents get reader text (paged markdown), never raw archive HTML.
 - Server-side fetches must block non-public addresses: every fetch of a page or its resources goes through `services::fetch::Fetcher`, never through the framework's shared HTTP client.
 - A new bookmark takes its defaults from the settings (unread, auto-tagging rules, Wayback) in `actions::bookmarks`, so every way of adding one behaves the same; saving an existing URL again does not reapply them.

@@ -13,6 +13,7 @@
     } from '@ui-sdk/svelte/number-input';
     import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/svelte/tabs';
     import { Textarea } from '@ui-sdk/svelte/textarea';
+    import CopyButton from '@/components/CopyButton.svelte';
     import PageHeader from '@/components/PageHeader.svelte';
     import SettingsSection from '@/components/SettingsSection.svelte';
     import Spinner from '@/components/Spinner.svelte';
@@ -80,6 +81,9 @@
     function saveRules() {
         if (rules !== settings.auto_tag_rules) save({ auto_tag_rules: rules });
     }
+
+    // Agents connect here; it is this site's address, whatever host it is reached at.
+    const mcpUrl = `${window.location.origin}/mcp`;
 
     // ---- import ----
     let importing = $state(false);
@@ -239,6 +243,18 @@
             </SettingsSection>
         </TabsPanel>
         <TabsPanel value="api" class="settings-panel">
+            <SettingsSection title="API" description="For agents and other apps.">
+                <div class="setting stacked">
+                    <p class="small with-copy">
+                        MCP: <code class="mono">{mcpUrl}</code>
+                        <CopyButton text={mcpUrl} label="Copy MCP URL" />
+                    </p>
+                    <p class="small muted">
+                        Agents search, read and add bookmarks through this address. Other apps use the REST API
+                        under <code class="mono">/api</code> with a token.
+                    </p>
+                </div>
+            </SettingsSection>
             <TokensSection {tokens} />
         </TabsPanel>
     </Tabs>

@@ -23,9 +23,25 @@ pub struct Bookmarks {
     /// Lets the server fetch private and loopback addresses. Off outside development.
     #[env("BOOKMARKS_ALLOW_PRIVATE_FETCH", default = false)]
     pub allow_private_fetch: bool,
+
+    /// Hostnames the MCP endpoint answers to besides localhost, separated by commas.
+    #[env("BOOKMARKS_MCP_ALLOWED_HOSTS", default = "")]
+    pub mcp_allowed_hosts: String,
 }
 
 impl Bookmarks {
+    /// Whether the MCP endpoint answers a request made to `host`.
+    pub fn allows_mcp_host(&self, host: &str) -> bool {
+        let plain = |host: &str| host.trim().trim_matches(['[', ']']).to_lowercase();
+        let host = plain(host);
+
+        ["localhost", "127.0.0.1", "::1"].contains(&host.as_str())
+            || self
+                .mcp_allowed_hosts
+                .split(',')
+                .any(|allowed| !allowed.trim().is_empty() && plain(allowed) == host)
+    }
+
     pub fn archives_dir(&self) -> PathBuf {
         PathBuf::from(&self.data_dir).join("archives")
     }

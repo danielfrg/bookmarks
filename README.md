@@ -91,7 +91,7 @@ the file's tags to it and never erases what is stored.
 
 ### Endpoints
 
-- `/mcp`: MCP server (search and read bookmarks)
+- `/mcp`: MCP server for agents (search, read, list tags and add bookmarks), over Streamable HTTP. It needs no token, and only answers on localhost and the hosts in `BOOKMARKS_MCP_ALLOWED_HOSTS`
 - `/healthz`, `/readyz`: health checks
 
 ### Chrome extension
