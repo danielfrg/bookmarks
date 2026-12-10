@@ -398,3 +398,17 @@ async fn a_malformed_search_is_reported_and_finds_nothing(app: Application) -> l
 
     Ok(())
 }
+
+#[laravel::test(app = unnamed)]
+async fn the_page_is_titled_bookmarks_when_no_name_is_configured(app: Application) {
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_see(">Bookmarks</title>")
+        .assert_dont_see("Laravel");
+}
+
+/// The app as it runs without `APP_NAME`, where the framework falls back to its own name.
+fn unnamed() -> Application {
+    app::testing::configure().with_env("APP_NAME", "Laravel").create()
+}

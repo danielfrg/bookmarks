@@ -12,6 +12,12 @@ pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
+        .with_config(|config, _| {
+            // The framework's own name is its default; this app has one.
+            if config.app.name == "Laravel" {
+                "Bookmarks".clone_into(&mut config.app.name);
+            }
+        })
         .with_routing(|routing, config| {
             // Room for the largest archive allowed, plus the rest of the form...
             let megabytes = config.section::<Bookmarks>().max_upload_mb as usize + 1;
