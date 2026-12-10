@@ -1,3 +1,5 @@
+mod import_legacy;
+
 use laravel::schedule::{self, Schedule};
 
 #[schedule::tasks]
