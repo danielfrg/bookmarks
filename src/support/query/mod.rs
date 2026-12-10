@@ -28,6 +28,16 @@ pub enum Expr {
     Or(Box<Expr>, Box<Expr>),
 }
 
+impl Expr {
+    /// Joins the expressions that exist with AND, left to right. `None` when there are none.
+    pub fn and_all(parts: impl IntoIterator<Item = Option<Expr>>) -> Option<Expr> {
+        parts
+            .into_iter()
+            .flatten()
+            .reduce(|left, right| Expr::And(Box::new(left), Box::new(right)))
+    }
+}
+
 /// The canonical, fully parenthesised form: `(and a (or #b !unread))`, phrases quoted.
 impl fmt::Display for Expr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -1,6 +1,7 @@
 <script lang="ts">
     import { ExternalLinkIcon } from '@lucide/svelte';
     import { Button } from '@ui-sdk/svelte/button';
+    import CheckField from '@/components/CheckField.svelte';
     import TagButton from '@/components/TagButton.svelte';
     import { formatRelativeTime, formatTimestamp } from '@/lib/format';
     import { displayTitle, hostOf } from '@/lib/query';
@@ -10,7 +11,10 @@
         bookmark: Bookmark;
         activeTags: string[];
         busy: boolean;
+        selecting?: boolean;
+        selected?: boolean;
         active?: boolean;
+        ontoggle?: () => void;
         ontag: (tag: string) => void;
         onview: () => void;
         onedit: () => void;
@@ -21,7 +25,10 @@
         bookmark: b,
         activeTags,
         busy,
+        selecting = false,
+        selected = false,
         active = false,
+        ontoggle,
         ontag,
         onview,
         onedit,
@@ -30,7 +37,12 @@
     }: Props = $props();
 </script>
 
-<li class="bm" class:row-active={active} aria-current={active ? 'true' : undefined} data-bm={b.id}>
+<li class="bm" class:selected class:row-active={active} aria-current={active ? 'true' : undefined} data-bm={b.id}>
+    {#if selecting}
+        <span class="sel">
+            <CheckField checked={selected} ariaLabel="Select {displayTitle(b)}" onchange={() => ontoggle?.()} />
+        </span>
+    {/if}
     {#if b.favicon_url}
         <img class="fav" src={b.favicon_url} alt="" loading="lazy" width="16" height="16" />
     {:else}

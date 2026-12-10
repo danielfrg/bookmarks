@@ -16,3 +16,12 @@ export function filterTags(tags: Tag[], text: string): Tag[] {
     const needle = text.trim().replace(/^#+/, '').toLowerCase();
     return needle ? tags.filter((t) => t.name.toLowerCase().includes(needle)) : tags;
 }
+
+/** A copy of `ids` with the item at `index` moved one step up (-1) or down (1); unchanged at the ends. */
+export function moveItem(ids: number[], index: number, dir: -1 | 1): number[] {
+    const to = index + dir;
+    const next = [...ids];
+    if (index < 0 || index >= ids.length || to < 0 || to >= ids.length) return next;
+    [next[index], next[to]] = [next[to], next[index]];
+    return next;
+}

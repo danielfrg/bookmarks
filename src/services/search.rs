@@ -111,6 +111,11 @@ impl Search {
             .collect())
     }
 
+    /// The id of every match, in no particular order.
+    pub async fn ids(&self) -> laravel::Result<Vec<i64>> {
+        self.matching().pluck(Bookmark::id).await
+    }
+
     fn matching(&self) -> db::Builder<Bookmark> {
         Bookmark::query()
             .filter(self.expr.as_ref().map(condition))

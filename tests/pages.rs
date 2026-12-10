@@ -11,7 +11,7 @@ async fn the_list_page_renders_with_default_filters(app: Application) {
         .component("Bookmarks/Index")
         .equals(
             "filters",
-            json!({ "q": "", "filter": "all", "sort": "added_desc", "page": 1 }),
+            json!({ "q": "", "filter": "all", "sort": "added_desc", "page": 1, "saved": null }),
         )
         .has_count("bookmarks", 0)
         .equals("total", 0);
@@ -24,7 +24,7 @@ async fn the_list_page_reads_its_filters_from_the_url(app: Application) {
         .assert_inertia()
         .equals(
             "filters",
-            json!({ "q": "rust #web", "filter": "unread", "sort": "title_asc", "page": 1 }),
+            json!({ "q": "rust #web", "filter": "unread", "sort": "title_asc", "page": 1, "saved": null }),
         );
 }
 
@@ -36,7 +36,7 @@ async fn invalid_filters_fall_back_to_defaults(app: Application) {
         .assert_inertia()
         .equals(
             "filters",
-            json!({ "q": "", "filter": "all", "sort": "added_desc", "page": 1 }),
+            json!({ "q": "", "filter": "all", "sort": "added_desc", "page": 1, "saved": null }),
         );
 
     app.get("/?page=0").await.assert_inertia().equals("filters.page", 1);

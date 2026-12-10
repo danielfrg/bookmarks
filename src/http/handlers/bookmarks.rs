@@ -4,10 +4,13 @@ use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::bookmarks::{self, Saved, UrlTaken};
+use crate::http::handlers::api::bookmarks::saved_expr;
+use crate::http::handlers::api::saved_searches::in_order;
 use crate::http::requests::{EditBookmark, NewBookmark};
 use crate::http::resources::{BookmarkResource, TagResource};
-use crate::models::{Bookmark, Sort, Tag};
+use crate::models::{Bookmark, SavedSearch, Sort, Tag};
 use crate::services::search::{self, Search};
+use crate::support::query::Expr;
 use crate::support::url;
 
 pub const PAGE_SIZE: u64 = 30;
@@ -32,6 +35,7 @@ pub struct ListQuery {
     #[default = 1]
     #[validate(min_value(1))]
     page: u64,
+    saved: Option<i64>,
     view: Option<i64>,
     edit: Option<i64>,
     new: Option<String>,
@@ -45,6 +49,15 @@ struct Filters<'a> {
     filter: Filter,
     sort: Sort,
     page: u64,
+    saved: Option<i64>,
+}
+
+/// What a list URL resolves to.
+pub enum Listed {
+    /// The search, or why its text could not be read.
+    Search(Result<Search, String>),
+    /// It names a saved search that no longer exists.
+    SavedSearchGone,
 }
 
 /// A bookmark opened in a dialog; `bookmark` is null when it doesn't exist.
@@ -69,6 +82,38 @@ impl ListQuery {
             filter: self.filter,
             sort: self.sort,
             page: self.page,
+            saved: self.saved,
+        }
+    }
+
+    /// The search this state asks for: its text, its saved search and its unread filter.
+    pub async fn search(&self) -> laravel::Result<Listed> {
+        let saved = match self.saved {
+            Some(id) => match SavedSearch::find(id).await? {
+                Some(saved) => saved_expr(&saved)?,
+                None => return Ok(Listed::SavedSearchGone),
+            },
+            None => None,
+        };
+
+        Ok(Listed::Search(search::parse(&self.q).map(|expr| Search {
+            expr: Expr::and_all([expr, saved]),
+            unread: (self.filter == Filter::Unread).then_some(true),
+            sort: self.sort,
+            snippets: false,
+        })))
+    }
+
+    pub fn has_saved_search(&self) -> bool {
+        self.saved.is_some()
+    }
+
+    fn everything() -> Search {
+        Search {
+            expr: None,
+            unread: None,
+            sort: Sort::AddedDesc,
+            snippets: false,
         }
     }
 
@@ -76,7 +121,7 @@ impl ListQuery {
         self.new.is_some() || self.url.is_some()
     }
 
-    fn without_dialog(self) -> Self {
+    pub fn without_dialog(self) -> Self {
         Self {
             view: None,
             edit: None,
@@ -98,6 +143,9 @@ impl ListQuery {
         }
         if self.sort != Sort::AddedDesc {
             pairs.push(("sort", self.sort.as_str().to_owned()));
+        }
+        if let Some(id) = self.saved {
+            pairs.push(("saved", id.to_string()));
         }
         if self.page > 1 {
             pairs.push(("page", self.page.to_string()));
@@ -121,21 +169,24 @@ impl ListQuery {
         pairs
     }
 
-    fn redirect(&self) -> Redirect {
+    pub fn redirect(&self) -> Redirect {
         Redirect::to("/").with_query(self.pairs())
     }
 }
 
 pub async fn index(Query(query): Query<ListQuery>) -> laravel::Result<Response> {
-    let (expr, search_error) = match search::parse(&query.q) {
-        Ok(expr) => (expr, None),
-        Err(message) => (None, Some(message)),
+    let search = match query.search().await? {
+        Listed::Search(search) => search,
+        Listed::SavedSearchGone => {
+            inertia::flash("notice", "That saved search no longer exists.")?;
+            let without = ListQuery { saved: None, ..query };
+
+            return Ok(without.redirect().into_response());
+        }
     };
-    let search = Search {
-        expr,
-        unread: (query.filter == Filter::Unread).then_some(true),
-        sort: query.sort,
-        snippets: false,
+    let (search, search_error) = match search {
+        Ok(search) => (search, None),
+        Err(message) => (ListQuery::everything(), Some(message)),
     };
     // A search that could not be read finds nothing, rather than everything...
     let total = match search_error {
@@ -160,6 +211,7 @@ pub async fn index(Query(query): Query<ListQuery>) -> laravel::Result<Response> 
     let offset = (query.page - 1) * PAGE_SIZE;
     let bookmarks = inertia::try_lazy(move || page_of(search, total, offset));
     let tags = inertia::try_lazy(all_tags);
+    let saved_searches = inertia::try_lazy(in_order);
 
     Ok(inertia::render(
         "Bookmarks/Index",
@@ -170,6 +222,7 @@ pub async fn index(Query(query): Query<ListQuery>) -> laravel::Result<Response> 
             page_size => PAGE_SIZE,
             search_error,
             tags => tags,
+            saved_searches => saved_searches,
             viewing,
             editing,
             draft,

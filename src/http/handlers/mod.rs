@@ -1,6 +1,8 @@
 pub mod api;
 pub mod bookmarks;
+pub mod bulk_actions;
 pub mod health;
+pub mod saved_search_orders;
 pub mod saved_searches;
 pub mod settings;
 pub mod tags;

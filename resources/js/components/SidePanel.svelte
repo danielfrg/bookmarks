@@ -2,15 +2,19 @@
     import { Button } from '@ui-sdk/svelte/button';
     import TagButton from '@/components/TagButton.svelte';
     import { activeTagsOf, groupTags } from '@/lib/query';
-    import type { ListFilters, Tag } from '@/types';
+    import { showList } from '@/lib/visit';
+    import type { ListFilters, SavedSearch, Tag } from '@/types';
 
     interface Props {
         filters: ListFilters;
         tags: Tag[];
+        savedSearches: SavedSearch[];
         open: boolean;
         ontag: (tag: string) => void;
     }
-    let { filters, tags, open, ontag }: Props = $props();
+    let { filters, tags, savedSearches, open, ontag }: Props = $props();
+
+    const showSaved = (saved: number | null) => showList({ ...filters, saved, page: 1 });
 
     const groups = $derived(groupTags(tags));
     const activeTags = $derived(activeTagsOf(filters.q));
@@ -20,8 +24,21 @@
     <h4>SAVED SEARCHES</h4>
     <ul class="saved-list">
         <li>
-            <Button class="saved-item" data-variant="secondary">All</Button>
+            <Button
+                class="saved-item"
+                data-variant={filters.saved === null ? 'secondary' : 'ghost'}
+                onclick={() => showSaved(null)}>All</Button
+            >
         </li>
+        {#each savedSearches as saved (saved.id)}
+            <li>
+                <Button
+                    class="saved-item"
+                    data-variant={filters.saved === saved.id ? 'secondary' : 'ghost'}
+                    onclick={() => showSaved(saved.id)}>{saved.name}</Button
+                >
+            </li>
+        {/each}
     </ul>
     <h4>TAGS</h4>
     {#if groups.length === 0}

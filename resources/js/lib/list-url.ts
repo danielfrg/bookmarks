@@ -1,6 +1,6 @@
 import type { Dialog, ListFilters } from '@/types';
 
-export const DEFAULT_FILTERS: ListFilters = { q: '', filter: 'all', sort: 'added_desc', page: 1 };
+export const DEFAULT_FILTERS: ListFilters = { q: '', filter: 'all', sort: 'added_desc', page: 1, saved: null };
 
 /** The query string ("?..." or "") for the list's state, defaults omitted. */
 export function listQuery(filters: ListFilters, dialog: Dialog = {}): string {
@@ -8,6 +8,7 @@ export function listQuery(filters: ListFilters, dialog: Dialog = {}): string {
     if (filters.q) params.set('q', filters.q);
     if (filters.filter !== DEFAULT_FILTERS.filter) params.set('filter', filters.filter);
     if (filters.sort !== DEFAULT_FILTERS.sort) params.set('sort', filters.sort);
+    if (filters.saved !== null) params.set('saved', String(filters.saved));
     if (filters.page > 1) params.set('page', String(filters.page));
     if (dialog.view !== undefined) params.set('view', String(dialog.view));
     if (dialog.edit !== undefined) params.set('edit', String(dialog.edit));

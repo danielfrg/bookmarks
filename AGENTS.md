@@ -23,7 +23,7 @@ section when the port is complete.
 - `src/http/handlers/` — Request handlers organized by resource. Handlers at the top level serve the web UI and return Inertia pages; handlers in `api/` serve `/api` and return JSON resources.
 - `src/http/requests.rs` — Validated input structs shared by the web and API handlers (`NewBookmark`, `EditBookmark`, `RenameTag`).
 - `src/http/resources.rs` — The JSON shapes of the API (`BookmarkResource`, `TagResource`); models are never returned directly.
-- `src/actions/` — Rules shared by more than one caller (saving and updating bookmarks, renaming tags, creating and verifying API tokens).
+- `src/actions/` — Rules shared by more than one caller (saving and updating bookmarks, bulk actions, saved searches, renaming tags, creating and verifying API tokens).
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
 - `src/models/` — Database models and factories.
 - `src/services/` — `search.rs`: the full-text index and bookmark search.
@@ -62,7 +62,7 @@ section when the port is complete.
   `tags::rename`, `delete`), in the same transaction as the change. Do not write
   bookmarks, tags or their links any other way without calling `search::index` or
   `search::rebuild`; in tests, call `search::rebuild()` after creating rows with factories.
-- Routes: the REST API lives under `/api`, MCP at `/mcp`, files under `/archives`, `/favicons` and `/previews`, and health checks at `/healthz` and `/readyz`. The app pages are `/`, `/tags`, `/saved` and `/settings/{section}`; no catch-all, unknown paths are 404. The web UI changes data through `POST /bookmarks`, `PATCH`/`DELETE /bookmarks/{id}` and `PATCH`/`DELETE /tags/{id}`, which redirect and are not pages.
+- Routes: the REST API lives under `/api`, MCP at `/mcp`, files under `/archives`, `/favicons` and `/previews`, and health checks at `/healthz` and `/readyz`. The app pages are `/`, `/tags`, `/saved` and `/settings/{section}`; no catch-all, unknown paths are 404. The web UI changes data through web routes that redirect and are not pages: `POST /bookmarks`, `PATCH`/`DELETE /bookmarks/{id}`, `POST /bookmarks/bulk`, `PATCH`/`DELETE /tags/{id}`, `POST /saved-searches`, `PUT`/`DELETE /saved-searches/{id}`, `POST /saved-searches/reorder`, `POST /tokens`, `DELETE /tokens/{id}`.
 - The web UI has no auth (it runs behind Cloudflare Access / internal network).
   Every `/api` request must carry an API token (`Authorization: Bearer` or `Token`),
   checked by the `require_api_token` middleware on the `api` group. Tokens are created

@@ -135,8 +135,11 @@
                 ><PlusIcon aria-hidden="true" /> Add</Button
             >
             {#if onList}
-                <Toggle class="select-trigger" pressed={false} disabled title="Select bookmarks for bulk actions"
-                    >Select</Toggle
+                <Toggle
+                    class="select-trigger"
+                    pressed={ui.selecting}
+                    onPressedChange={() => (ui.selecting = !ui.selecting)}
+                    title="Select bookmarks for bulk actions">Select</Toggle
                 >
                 <Select items={sorts} value={filters.sort} onValueChange={(v) => v && visitList({ sort: v as Sort })}>
                     <SelectLabel class="sr-only">Sort</SelectLabel>

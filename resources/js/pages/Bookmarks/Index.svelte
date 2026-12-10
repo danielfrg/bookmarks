@@ -4,10 +4,11 @@
     import DetailsModal from '@/components/DetailsModal.svelte';
     import EditModal from '@/components/EditModal.svelte';
     import SidePanel from '@/components/SidePanel.svelte';
+    import { page } from '@inertiajs/svelte';
     import { toggleTagInQuery } from '@/lib/query';
     import { ui } from '@/lib/ui.svelte';
     import { showDialog, showList } from '@/lib/visit';
-    import type { Bookmark, Draft, ListFilters, Opened, Tag } from '@/types';
+    import type { Bookmark, Draft, ListFilters, Opened, SavedSearch, Tag } from '@/types';
 
     interface Props {
         filters: ListFilters;
@@ -16,11 +17,16 @@
         page_size: number;
         search_error: string | null;
         tags: Tag[];
+        saved_searches: SavedSearch[];
         viewing: Opened | null;
         editing: Opened | null;
         draft: Draft | null;
     }
-    let { filters, bookmarks, total, page_size, search_error, tags, viewing, editing, draft }: Props = $props();
+    let { filters, bookmarks, total, page_size, search_error, tags, saved_searches, viewing, editing, draft }: Props =
+        $props();
+
+    // What the last action did ("Updated 3 bookmarks"), flashed by the server for one page.
+    const notice = $derived(typeof page.flash.notice === 'string' ? page.flash.notice : '');
 
     const tagNames = $derived(tags.map((t) => t.name));
     const dialogOpen = $derived(viewing !== null || editing !== null || draft !== null);
@@ -55,9 +61,18 @@
 
 <div class="layout">
     <main class="main" tabindex="-1">
-        <BookmarkList {bookmarks} {total} pageSize={page_size} {filters} searchError={search_error} {dialogOpen} />
+        {#if notice}<p class="notice" role="status">{notice}</p>{/if}
+        <BookmarkList
+            {bookmarks}
+            {total}
+            pageSize={page_size}
+            {filters}
+            searchError={search_error}
+            suggestions={tagNames}
+            {dialogOpen}
+        />
     </main>
-    <SidePanel {filters} {tags} open={ui.panelOpen} ontag={onTag} />
+    <SidePanel {filters} {tags} savedSearches={saved_searches} open={ui.panelOpen} ontag={onTag} />
 </div>
 
 {#if viewing}

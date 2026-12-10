@@ -1,10 +1,11 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::{bookmarks, saved_searches, settings, tags, tokens};
+use crate::http::handlers::{bookmarks, bulk_actions, saved_search_orders, saved_searches, settings, tags, tokens};
 
 pub fn routes(route: &mut Router) {
     route.get("/", bookmarks::index);
     route.post("/bookmarks", bookmarks::store);
+    route.post("/bookmarks/bulk", bulk_actions::store);
     route.patch("/bookmarks/{bookmark}", bookmarks::update);
     route.delete("/bookmarks/{bookmark}", bookmarks::destroy);
 
@@ -13,6 +14,10 @@ pub fn routes(route: &mut Router) {
     route.delete("/tags/{tag}", tags::destroy);
 
     route.get("/saved", saved_searches::index);
+    route.post("/saved-searches", saved_searches::store);
+    route.post("/saved-searches/reorder", saved_search_orders::store);
+    route.put("/saved-searches/{saved_search}", saved_searches::update);
+    route.delete("/saved-searches/{saved_search}", saved_searches::destroy);
     route.redirect("/settings", "/settings/general");
     route.get("/settings/{section}", settings::show);
     route.post("/tokens", tokens::store);

@@ -13,8 +13,8 @@ test('only non-default filters appear', () => {
     assert.equal(listUrl({ ...DEFAULT_FILTERS, sort: 'title_asc' }), '/?sort=title_asc');
     assert.equal(listUrl({ ...DEFAULT_FILTERS, page: 3 }), '/?page=3');
     assert.equal(
-        listUrl({ q: 'a', filter: 'unread', sort: 'added_asc', page: 2 }),
-        '/?q=a&filter=unread&sort=added_asc&page=2',
+        listUrl({ q: 'a', filter: 'unread', sort: 'added_asc', page: 2, saved: 7 }),
+        '/?q=a&filter=unread&sort=added_asc&saved=7&page=2',
     );
 });
 

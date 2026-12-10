@@ -1,7 +1,14 @@
+use laravel::prelude::*;
 use laravel::validation::{Sometimes, invalid};
 
+use serde::{Deserialize, Serialize};
+
 use crate::actions::bookmarks::Changes;
-use crate::models::Tag;
+use crate::actions::bulk::{Action, Selection};
+use crate::actions::saved_searches::Attributes;
+use crate::models::{FilterUnread, Sort, Tag};
+use crate::services::search::{self, Search};
+use crate::support::query::Expr;
 
 #[laravel::input]
 #[validate(anyone)]
@@ -79,6 +86,158 @@ impl RenameTag {
 
         Ok(names.remove(0))
     }
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct SavedSearchInput {
+    #[validate(required, max_length(255))]
+    name: String,
+    query: Option<String>,
+    any_tags: Option<Vec<String>>,
+    all_tags: Option<Vec<String>>,
+    excluded_tags: Option<Vec<String>>,
+    filter_unread: Option<FilterUnread>,
+}
+
+impl SavedSearchInput {
+    /// The attributes to save, or a validation error when the search text does not parse.
+    pub fn into_attributes(self) -> laravel::Result<Attributes> {
+        let search = self.query.unwrap_or_default();
+        if let Err(message) = search::parse(&search) {
+            invalid!(query => message);
+        }
+
+        Ok(Attributes {
+            name: self.name,
+            search,
+            any_tags: self.any_tags.unwrap_or_default(),
+            all_tags: self.all_tags.unwrap_or_default(),
+            excluded_tags: self.excluded_tags.unwrap_or_default(),
+            filter_unread: self.filter_unread.unwrap_or_default(),
+        })
+    }
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct SavedSearchOrder {
+    #[validate(required)]
+    pub ids: Vec<i64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum BulkAction {
+    Delete,
+    Tag,
+    Untag,
+    Read,
+    Unread,
+}
+
+impl BulkAction {
+    /// The action to run, or a validation error when it needs tags and none were sent.
+    pub fn with_tags(self, tags: Option<Vec<String>>) -> laravel::Result<Action> {
+        let tags = Tag::normalize_names(tags.unwrap_or_default());
+        if matches!(self, Self::Tag | Self::Untag) && tags.is_empty() {
+            invalid!(tags => "The tags field is required.");
+        }
+
+        Ok(match self {
+            Self::Delete => Action::Delete,
+            Self::Tag => Action::Tag(tags),
+            Self::Untag => Action::Untag(tags),
+            Self::Read => Action::MarkRead,
+            Self::Unread => Action::MarkUnread,
+        })
+    }
+}
+
+/// A search that selects bookmarks for a bulk action. Deleting everything it matches is refused
+/// when it matches every bookmark.
+pub fn bulk_selection(search: Search, action: BulkAction, narrowed: bool) -> laravel::Result<Selection> {
+    if action == BulkAction::Delete && !narrowed && search.unread.is_none() && matches_everything(search.expr.as_ref())
+    {
+        invalid!(query => "The search must not match every bookmark for a delete; select bookmarks instead.");
+    }
+
+    Ok(Selection::Matching(search))
+}
+
+/// No expression, terms without letters or digits (they produce no search tokens) and unknown
+/// keywords all select every bookmark.
+fn matches_everything(expr: Option<&Expr>) -> bool {
+    match expr {
+        None => true,
+        Some(Expr::Term { text, .. }) => !text.chars().any(char::is_alphanumeric),
+        Some(Expr::Keyword(name)) => !matches!(name.as_str(), "unread" | "untagged" | "basic" | "noarchive"),
+        Some(Expr::And(left, right)) => matches_everything(Some(left)) && matches_everything(Some(right)),
+        Some(Expr::Or(left, right)) => matches_everything(Some(left)) || matches_everything(Some(right)),
+        Some(Expr::Tag(_) | Expr::Not(_)) => false,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum UnreadFilter {
+    Yes,
+    No,
+}
+
+#[laravel::input]
+pub struct BulkQuery {
+    q: Option<String>,
+    unread: Option<UnreadFilter>,
+}
+
+/// The JSON API's bulk request: ids, or a query when there are no ids.
+#[laravel::input]
+#[validate(anyone)]
+pub struct BulkRequest {
+    ids: Option<Vec<i64>>,
+    query: Option<BulkQuery>,
+    #[validate(required)]
+    action: BulkAction,
+    tags: Option<Vec<String>>,
+}
+
+impl BulkRequest {
+    pub fn into_parts(self) -> laravel::Result<(Selection, Action)> {
+        let action = self.action.with_tags(self.tags)?;
+
+        let ids = self.ids.unwrap_or_default();
+        if !ids.is_empty() {
+            return Ok((Selection::Ids(ids), action));
+        }
+        let Some(query) = self.query else {
+            invalid!(ids => "The ids field is required when no query is given.");
+        };
+
+        let expr = match search::parse(query.q.as_deref().unwrap_or_default()) {
+            Ok(expr) => expr,
+            Err(message) => invalid!(query => message),
+        };
+        let search = Search {
+            expr,
+            unread: query.unread.map(|unread| unread == UnreadFilter::Yes),
+            sort: Sort::AddedDesc,
+            snippets: false,
+        };
+
+        Ok((bulk_selection(search, self.action, false)?, action))
+    }
+}
+
+/// The web UI's bulk request: the selected ids, or everything the list's current search matches.
+#[laravel::input]
+#[validate(anyone)]
+pub struct BulkSelectionInput {
+    pub ids: Option<Vec<i64>>,
+    pub all_matching: Option<bool>,
+    #[validate(required)]
+    pub action: BulkAction,
+    pub tags: Option<Vec<String>>,
 }
 
 // A text field sent empty arrives as null, and means "clear it"...

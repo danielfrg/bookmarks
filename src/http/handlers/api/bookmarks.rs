@@ -6,8 +6,9 @@ use serde::{Deserialize, Serialize};
 use crate::actions::bookmarks::{self, Saved};
 use crate::http::requests::{EditBookmark, NewBookmark};
 use crate::http::resources::BookmarkResource;
-use crate::models::{Bookmark, Sort};
+use crate::models::{Bookmark, SavedSearch, Sort};
 use crate::services::search::{self, Search};
+use crate::support::query::Expr;
 
 const DEFAULT_LIMIT: u64 = 50;
 const MAX_LIMIT: u64 = 500;
@@ -26,6 +27,7 @@ pub struct ListQuery {
     unread: Option<Unread>,
     #[default = Sort::AddedDesc]
     sort: Sort,
+    saved_search: Option<i64>,
     #[default = DEFAULT_LIMIT]
     limit: u64,
     #[default = 0]
@@ -64,8 +66,12 @@ pub async fn index(Query(query): Query<ListQuery>) -> laravel::Result<Json<Bookm
         Ok(expr) => expr,
         Err(message) => invalid!(q => message),
     };
+    let saved = match query.saved_search {
+        Some(id) => saved_expr(&SavedSearch::find_or_fail(id).await?)?,
+        None => None,
+    };
     let search = Search {
-        expr,
+        expr: Expr::and_all([expr, saved]),
         unread: query.unread.map(|unread| matches!(unread, Unread::Yes)),
         sort: query.sort,
         snippets: !query.q.is_empty(),
@@ -116,4 +122,9 @@ pub async fn destroy(bookmark: Bookmark) -> laravel::Result<NoContent> {
     bookmarks::delete(bookmark).await?;
 
     Ok(NoContent)
+}
+
+/// The saved search's rules. It was valid when saved, so a rule that no longer parses is our bug.
+pub fn saved_expr(saved: &SavedSearch) -> laravel::Result<Option<Expr>> {
+    Ok(saved.expr()?)
 }

@@ -6,6 +6,8 @@ export interface ListFilters {
     filter: Filter;
     sort: Sort;
     page: number;
+    /** The saved search applied to the list, if any. */
+    saved: number | null;
 }
 
 /** The dialog open over the list, if any. */
@@ -52,6 +54,21 @@ export interface Draft {
     title: string;
     existing: Bookmark | null;
 }
+
+export interface SavedSearch {
+    id: number;
+    name: string;
+    query: string;
+    any_tags: string[];
+    all_tags: string[];
+    excluded_tags: string[];
+    filter_unread: 'off' | 'yes' | 'no';
+    order: number;
+    date_created: string;
+    date_modified: string;
+}
+
+export type BulkAction = 'delete' | 'tag' | 'untag' | 'read' | 'unread';
 
 export interface ApiToken {
     id: number;

@@ -1,7 +1,7 @@
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::{ApiToken, Bookmark, Tag};
+use crate::models::{ApiToken, Bookmark, FilterUnread, SavedSearch, Tag};
 
 /// The bookmark shape shared by the API's clients.
 #[derive(Serialize)]
@@ -90,6 +90,37 @@ impl From<ApiToken> for TokenResource {
             prefix: token.prefix,
             created_at: token.created_at,
             last_used_at: token.last_used_at,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct SavedSearchResource {
+    pub id: i64,
+    pub name: String,
+    pub query: String,
+    pub any_tags: Vec<String>,
+    pub all_tags: Vec<String>,
+    pub excluded_tags: Vec<String>,
+    pub filter_unread: FilterUnread,
+    pub order: i64,
+    pub date_created: Timestamp,
+    pub date_modified: Timestamp,
+}
+
+impl From<SavedSearch> for SavedSearchResource {
+    fn from(saved: SavedSearch) -> Self {
+        Self {
+            id: saved.id,
+            name: saved.name,
+            query: saved.search,
+            any_tags: saved.any_tags.0,
+            all_tags: saved.all_tags.0,
+            excluded_tags: saved.excluded_tags.0,
+            filter_unread: saved.filter_unread,
+            order: saved.sort_order,
+            date_created: saved.created_at,
+            date_modified: saved.updated_at,
         }
     }
 }
