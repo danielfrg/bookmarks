@@ -1,4 +1,5 @@
 use app::actions::tokens;
+use app::models::ApiToken;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -63,7 +64,9 @@ async fn unknown_empty_and_deleted_tokens_do_not_verify(_app: Application) -> la
 async fn use_is_recorded_at_most_once_a_minute(app: Application) -> laravel::Result<()> {
     let created = tokens::create("busy").await?;
 
-    let first = tokens::verify(&created.plaintext).await?.unwrap().last_used_at;
+    tokens::verify(&created.plaintext).await?.unwrap();
+    // As the database keeps it: to the microsecond.
+    let first = ApiToken::find_or_fail(created.token.id).await?.last_used_at;
     assert!(first.is_some());
 
     app.travel(30.seconds());
