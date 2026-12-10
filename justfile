@@ -30,6 +30,14 @@ build: install
     pnpm build
     cargo build --release
 
+# Build the container image
+image:
+    docker build -t bookmarks:local --build-arg VCS_REF=$(git rev-parse HEAD) .
+
+# Run the image the way it is deployed and check it end to end
+smoke: image
+    bash scripts/container-smoke.sh bookmarks:local
+
 # Chrome extension
 ext-install:
     pnpm --dir extension install --frozen-lockfile

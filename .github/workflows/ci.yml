@@ -1,9 +1,9 @@
 name: CI
 
+# Run by the Build Image workflow, so an image is only published from code that passed.
 on:
-    push:
-        branches: [main, master, 0.x]
-    pull_request:
+    workflow_call:
+    workflow_dispatch:
 
 permissions:
     contents: read

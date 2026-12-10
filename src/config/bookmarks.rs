@@ -36,10 +36,15 @@ impl Bookmarks {
         let host = plain(host);
 
         ["localhost", "127.0.0.1", "::1"].contains(&host.as_str())
-            || self
-                .mcp_allowed_hosts
-                .split(',')
-                .any(|allowed| !allowed.trim().is_empty() && plain(allowed) == host)
+            || self.mcp_hosts().any(|allowed| plain(&allowed) == host)
+    }
+
+    /// The extra hosts of `BOOKMARKS_MCP_ALLOWED_HOSTS`, as written.
+    pub fn mcp_hosts(&self) -> impl Iterator<Item = String> {
+        self.mcp_allowed_hosts
+            .split(',')
+            .map(|host| host.trim().to_lowercase())
+            .filter(|host| !host.is_empty())
     }
 
     pub fn archives_dir(&self) -> PathBuf {

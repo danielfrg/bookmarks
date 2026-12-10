@@ -24,7 +24,9 @@ pub fn configure() -> ApplicationBuilder {
                 .routes(routes::mcp::routes)
                 .health("/healthz");
         })
-        .with_middleware(|middleware, _| {
+        .with_middleware(|middleware, config| {
+            middleware.trust_hosts(trusted_hosts(&config.app.url, config.section::<Bookmarks>()));
+
             middleware
                 .append(referrer_policy)
                 .web(|web| {
@@ -34,6 +36,22 @@ pub fn configure() -> ApplicationBuilder {
                     api.append(require_api_token);
                 });
         })
+}
+
+/// The hosts the app answers to in production: its own address and subdomains, localhost (a
+/// port-forward, a probe, an agent on the same machine) and the extra hosts MCP is reached at.
+fn trusted_hosts(app_url: &str, config: &Bookmarks) -> Vec<String> {
+    let mut hosts: Vec<String> = ["localhost", "127.0.0.1", "[::1]"].map(String::from).into();
+    if let Some(host) = url::Url::parse(app_url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+    {
+        hosts.push(format!("*.{host}"));
+        hosts.push(host);
+    }
+    hosts.extend(config.mcp_hosts());
+
+    hosts
 }
 
 pub fn create() -> Application {

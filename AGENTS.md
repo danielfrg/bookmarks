@@ -31,7 +31,7 @@ section when the port is complete.
 - `src/jobs/` — Background work, run by `queue:work`: `FetchMetadata`, `CapturePage`, `ExtractReaderText`, `SaveToWayback`.
 - `src/support/` — Framework-free helpers: URL normalization, auto-tagging rules, and the search query language in `query/`.
 - `src/config/` — Application configuration structs; `bookmarks.rs` holds the app's own settings (`BOOKMARKS_*`).
-- `src/console/` — Console commands. `import_legacy.rs` (`import:legacy <file>`) copies the old app's database and is temporary: delete it with its test and the `rusqlite` dependency once production is imported.
+- `src/console/` — Console commands. `start.rs` (`start`) is what the container runs: migrations, then the server and a queue worker as child processes that stop together. `import_legacy.rs` (`import:legacy <file>`) copies the old app's database and is temporary: delete it with its test and the `rusqlite` dependency once production is imported.
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia Svelte page components.
 - `resources/js/layouts/` — Page layouts (`AppLayout.svelte` wraps every page).
@@ -56,6 +56,7 @@ section when the port is complete.
 
 ## Behavior Invariants
 
+- In production the app only answers its trusted hosts (`trusted_hosts` in `src/app.rs`): the `APP_URL` host and its subdomains, localhost, and `BOOKMARKS_MCP_ALLOWED_HOSTS`. `/healthz` is the only route exempt.
 - Keep SQLite rollback journaling (no WAL); the database lives on NFS.
 - Keep queries portable and full-text search behind its own interface; Postgres
   may replace SQLite later. Only `src/services/search.rs` and its migration know about
@@ -92,6 +93,7 @@ section when the port is complete.
 - Lint/format frontend: `pnpm check` / `pnpm check:fix`
 - Build frontend assets: `pnpm build`
 - The app uses pnpm; where the bundled skills or framework docs say `npm run <script>`, use `pnpm <script>`.
+- Container: `just image` builds it and `just smoke` runs `scripts/container-smoke.sh` against it. The image is distroless (no shell), runs as a non-root user with a read-only root, and writes only to `/data`.
 - Extension: `just ext-install`, `just ext-dev`, `just ext-build`, `just ext-zip`.
 
 ## Conventions
