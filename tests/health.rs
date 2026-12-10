@@ -21,9 +21,9 @@ async fn health_checks_do_not_start_a_session(app: Application) {
 }
 
 #[laravel::test]
-async fn responses_send_no_referrer(app: Application) {
-    app.get("/readyz").await.assert_header("referrer-policy", "no-referrer");
+async fn responses_keep_the_referrer_from_other_sites(app: Application) {
+    app.get("/readyz").await.assert_header("referrer-policy", "same-origin");
     app.get("/missing")
         .await
-        .assert_header("referrer-policy", "no-referrer");
+        .assert_header("referrer-policy", "same-origin");
 }

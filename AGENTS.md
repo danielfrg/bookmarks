@@ -21,6 +21,7 @@ section when the port is complete.
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, routing, and middleware.
 - `src/routes/` — Route definitions (`web.rs`, `api.rs`, and `health.rs`, which runs outside both groups).
 - `src/http/handlers/` — Request handlers organized by resource. Handlers at the top level serve the web UI and return Inertia pages; handlers in `api/` serve `/api` and return JSON resources.
+- `src/http/requests.rs` — Validated input structs shared by the web and API handlers (`NewBookmark`, `EditBookmark`, `RenameTag`).
 - `src/http/resources.rs` — The JSON shapes of the API (`BookmarkResource`, `TagResource`); models are never returned directly.
 - `src/actions/` — Rules shared by more than one caller (saving and updating bookmarks, renaming tags).
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
@@ -55,7 +56,7 @@ section when the port is complete.
 - Keep SQLite rollback journaling (no WAL); the database lives on NFS.
 - Keep queries portable and full-text search behind its own interface; Postgres
   may replace SQLite later.
-- Routes: the REST API lives under `/api`, MCP at `/mcp`, files under `/archives`, `/favicons` and `/previews`, and health checks at `/healthz` and `/readyz`. The app pages are `/`, `/tags`, `/saved` and `/settings/{section}`; no catch-all, unknown paths are 404.
+- Routes: the REST API lives under `/api`, MCP at `/mcp`, files under `/archives`, `/favicons` and `/previews`, and health checks at `/healthz` and `/readyz`. The app pages are `/`, `/tags`, `/saved` and `/settings/{section}`; no catch-all, unknown paths are 404. The web UI changes data through `POST /bookmarks`, `PATCH`/`DELETE /bookmarks/{id}` and `PATCH`/`DELETE /tags/{id}`, which redirect and are not pages.
 - The web UI has no auth (it runs behind Cloudflare Access / internal network).
   External API clients send an API token (`Bearer`/`Token`) created in Settings →
   API; only its SHA-256 is stored and the plaintext is shown once. `/api/tokens`
@@ -74,6 +75,7 @@ section when the port is complete.
 - Format Rust: `cargo fmt`
 - Run everything locally: `pnpm dev` (server, queue worker, Vite)
 - Typecheck frontend: `pnpm types:check`
+- Frontend unit tests: `pnpm test` (`node --test` on `resources/js/lib/*.test.ts`)
 - Lint/format frontend: `pnpm check` / `pnpm check:fix`
 - Build frontend assets: `pnpm build`
 - The app uses pnpm; where the bundled skills or framework docs say `npm run <script>`, use `pnpm <script>`.
@@ -90,6 +92,9 @@ section when the port is complete.
 ## Frontend Conventions
 
 - Read `DESIGN.md` before changing the frontend.
+- The web UI gets its data as Inertia props and changes it with Inertia visits to web routes; it never calls `/api`.
+- The list page keeps its state in the URL: filters (`q`, `filter`, `sort`, `page`) and the open dialog (`view`, `edit`, `new` with `url` and `title`). `resources/js/lib/list-url.ts` builds those URLs.
+- Helpers imported by unit tests (`resources/js/lib/*.ts`) import each other with relative paths and the `.ts` extension, so `node --test` can load them.
 - The design system (Cadence theme and ui-sdk components, described in `DESIGN.md`) is
   synced from the design-system repo with `pnpm sync`; never edit the synced folder.
 - The synced folder is `resources/js/design-system/`, theme CSS included: it stays one

@@ -16,6 +16,8 @@ export default defineConfig({
             'target/**',
             'extension/**',
             'resources/js/design-system/**',
+            // node:test's `test()` returns a promise nothing awaits.
+            'resources/js/**/*.test.ts',
         ],
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
     },

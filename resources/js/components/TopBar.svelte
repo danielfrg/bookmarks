@@ -21,7 +21,10 @@
     import { Toggle } from '@ui-sdk/svelte/toggle';
     import { ThemeToggle } from '@/design-system/custom/theme-toggle';
     import { colorScheme } from '@/lib/color-scheme';
-    import { DEFAULT_FILTERS, listUrl, syncSearchText } from '@/lib/list-url';
+    import { DEFAULT_FILTERS, listUrl } from '@/lib/list-url';
+    import { syncSearchText } from '@/lib/query';
+    import { ui } from '@/lib/ui.svelte';
+    import { showDialog } from '@/lib/visit';
     import type { Filter, ListFilters, Sort } from '@/types';
 
     const filters = $derived((page.props.filters as ListFilters | undefined) ?? DEFAULT_FILTERS);
@@ -120,10 +123,17 @@
             <span class="grow"></span>
             {#if onList}
                 <span class="panel-toggle">
-                    <Button disabled><TagIcon aria-hidden="true" /> Tags</Button>
+                    <Button aria-expanded={ui.panelOpen} onclick={() => (ui.panelOpen = !ui.panelOpen)}
+                        ><TagIcon aria-hidden="true" /> Tags</Button
+                    >
                 </span>
             {/if}
-            <Button class="add-trigger" data-variant="solid" disabled><PlusIcon aria-hidden="true" /> Add</Button>
+            <Button
+                class="add-trigger"
+                data-variant="solid"
+                onclick={() => showDialog(onList ? filters : DEFAULT_FILTERS, { create: { url: '', title: '' } })}
+                ><PlusIcon aria-hidden="true" /> Add</Button
+            >
             {#if onList}
                 <Toggle class="select-trigger" pressed={false} disabled title="Select bookmarks for bulk actions"
                     >Select</Toggle
@@ -144,7 +154,12 @@
                     </SelectContent>
                 </Select>
             {/if}
-            <Button class="help-trigger" aria-label="Help" title="Shortcuts and search help (?)" disabled>?</Button>
+            <Button
+                class="help-trigger"
+                aria-label="Help"
+                title="Shortcuts and search help (?)"
+                onclick={() => (ui.helpOpen = true)}>?</Button
+            >
         </div>
     </div>
 </header>

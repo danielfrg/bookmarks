@@ -66,5 +66,8 @@ jobs:
             - name: Lint and format
               run: pnpm check
 
+            - name: Unit tests
+              run: pnpm test
+
             - name: Build assets
               run: pnpm build

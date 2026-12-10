@@ -110,6 +110,7 @@ cargo test           # tests
 cargo clippy --all-targets
 pnpm check           # frontend lint and format
 pnpm types:check     # frontend type checks
+pnpm test            # frontend unit tests
 ```
 
 The design system is synced from the shared design system and is never edited by hand.

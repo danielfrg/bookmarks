@@ -23,6 +23,7 @@ check:
     cargo test
     pnpm check
     pnpm types:check
+    pnpm test
 
 # Build the frontend assets and the release binary
 build: install

@@ -12,7 +12,8 @@
         "types": ["vite/client", "node"],
         "paths": {
             "@/*": ["./resources/js/*"]
-        }
+        },
+        "allowImportingTsExtensions": true
     },
     "include": ["resources/js/**/*.ts", "resources/js/**/*.svelte", "vite.config.ts"]
 }
