@@ -8,6 +8,7 @@ use crate::actions::archives::NewArchive;
 use crate::actions::bookmarks::Changes;
 use crate::actions::bulk::{Action, Selection};
 use crate::actions::saved_searches::Attributes;
+use crate::actions::settings;
 use crate::models::{FilterUnread, Sort, Source, Tag};
 use crate::services::search::{self, Search};
 use crate::support::query::Expr;
@@ -32,6 +33,7 @@ impl NewBookmark {
             notes: text(self.notes),
             tags: sent(self.tags),
             unread: sent(self.unread),
+            ..Default::default()
         };
 
         (self.url, changes)
@@ -58,6 +60,7 @@ impl EditBookmark {
             notes: text(self.notes),
             tags: sent(self.tags),
             unread: sent(self.unread),
+            ..Default::default()
         };
 
         (sent(self.url), changes)
@@ -118,6 +121,46 @@ impl SavedSearchInput {
             excluded_tags: self.excluded_tags.unwrap_or_default(),
             filter_unread: self.filter_unread.unwrap_or_default(),
         })
+    }
+}
+
+/// The settings to change; a setting that is not sent stays as it is.
+#[laravel::input]
+#[validate(anyone)]
+pub struct EditSettings {
+    default_unread: Option<bool>,
+    #[validate(min_value(10), max_value(100))]
+    items_per_page: Option<i64>,
+    favicons_enabled: Option<bool>,
+    previews_enabled: Option<bool>,
+    wayback_enabled: Option<bool>,
+    #[validate(max_length(20000))]
+    auto_tag_rules: Sometimes<Option<String>>,
+}
+
+impl EditSettings {
+    pub fn into_changes(self) -> settings::Changes {
+        settings::Changes {
+            default_unread: self.default_unread,
+            items_per_page: self.items_per_page,
+            favicons_enabled: self.favicons_enabled,
+            previews_enabled: self.previews_enabled,
+            wayback_enabled: self.wayback_enabled,
+            auto_tag_rules: text(self.auto_tag_rules),
+        }
+    }
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct NetscapeFile {
+    #[validate(required, max_kilobytes(16384))]
+    file: UploadedFile,
+}
+
+impl NetscapeFile {
+    pub async fn contents(&self) -> laravel::Result<String> {
+        Ok(String::from_utf8_lossy(&self.file.bytes().await?).into_owned())
     }
 }
 

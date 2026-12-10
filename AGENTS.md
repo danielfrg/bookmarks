@@ -23,12 +23,12 @@ section when the port is complete.
 - `src/http/handlers/` — Request handlers organized by resource. Handlers at the top level serve the web UI and return Inertia pages; handlers in `api/` serve `/api` and return JSON resources.
 - `src/http/requests.rs` — Validated input structs shared by the web and API handlers (`NewBookmark`, `EditBookmark`, `RenameTag`).
 - `src/http/resources.rs` — The JSON shapes of the API (`BookmarkResource`, `TagResource`); models are never returned directly.
-- `src/actions/` — Rules shared by more than one caller (saving and updating bookmarks, bulk actions, saved searches, renaming tags, creating and verifying API tokens).
+- `src/actions/` — Rules shared by more than one caller (saving and updating bookmarks, bulk actions, saved searches, renaming tags, creating and verifying API tokens, changing settings, Netscape import and export).
 - `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
-- `src/models/` — Database models and factories.
-- `src/services/` — `search.rs`: the full-text index and bookmark search; `archive_files.rs`: gzipped archive files on disk; `images.rs`: favicons and previews; `fetch.rs`: the HTTP client for pages, which only connects to public addresses; `metadata.rs`, `capture.rs`, `reader.rs`: page metadata, basic captures and reader text.
-- `src/jobs/` — Background work, run by `queue:work`: `FetchMetadata`, `CapturePage`, `ExtractReaderText`.
-- `src/support/` — Framework-free helpers: URL normalization, and the search query language in `query/`.
+- `src/models/` — Database models and factories. `Settings` is a single row, read with `Settings::current()`.
+- `src/services/` — `search.rs`: the full-text index and bookmark search; `archive_files.rs`: gzipped archive files on disk; `images.rs`: favicons and previews; `fetch.rs`: the HTTP client for pages, which only connects to public addresses; `metadata.rs`, `capture.rs`, `reader.rs`: page metadata, basic captures and reader text; `netscape.rs`: reading and writing Netscape bookmark files.
+- `src/jobs/` — Background work, run by `queue:work`: `FetchMetadata`, `CapturePage`, `ExtractReaderText`, `SaveToWayback`.
+- `src/support/` — Framework-free helpers: URL normalization, auto-tagging rules, and the search query language in `query/`.
 - `src/config/` — Application configuration structs; `bookmarks.rs` holds the app's own settings (`BOOKMARKS_*`).
 - `src/console/` — Console commands.
 - `database/migrations/` — SQL migrations.
@@ -63,7 +63,7 @@ section when the port is complete.
   `tags::rename`, `delete`), in the same transaction as the change. Do not write
   bookmarks, tags or their links any other way without calling `search::index` or
   `search::rebuild`; in tests, call `search::rebuild()` after creating rows with factories.
-- Routes: the REST API lives under `/api`, MCP at `/mcp`, files under `/archives`, `/favicons` and `/previews`, and health checks at `/healthz` and `/readyz`. The app pages are `/`, `/tags`, `/saved` and `/settings/{section}`; no catch-all, unknown paths are 404. The web UI changes data through web routes that redirect and are not pages: `POST /bookmarks`, `PATCH`/`DELETE /bookmarks/{id}`, `POST /bookmarks/bulk`, `POST /bookmarks/{id}/archives`, `DELETE /archives/{id}`, `PATCH`/`DELETE /tags/{id}`, `POST /saved-searches`, `PUT`/`DELETE /saved-searches/{id}`, `POST /saved-searches/reorder`, `POST /tokens`, `DELETE /tokens/{id}`.
+- Routes: the REST API lives under `/api`, MCP at `/mcp`, files under `/archives`, `/favicons` and `/previews`, and health checks at `/healthz` and `/readyz`. The app pages are `/`, `/tags`, `/saved` and `/settings/{section}`; no catch-all, unknown paths are 404. The web UI changes data through web routes that redirect and are not pages: `POST /bookmarks`, `PATCH`/`DELETE /bookmarks/{id}`, `POST /bookmarks/bulk`, `POST /bookmarks/{id}/archives`, `POST /bookmarks/{id}/capture`, `POST /bookmarks/{id}/reader/extract`, `DELETE /archives/{id}`, `PATCH`/`DELETE /tags/{id}`, `POST /saved-searches`, `PUT`/`DELETE /saved-searches/{id}`, `POST /saved-searches/reorder`, `POST /tokens`, `DELETE /tokens/{id}`, `PATCH /settings/{section}`, `POST /import/netscape`. `GET /export/netscape` is a download.
 - The web UI has no auth (it runs behind Cloudflare Access / internal network).
   Every `/api` request must carry an API token (`Authorization: Bearer` or `Token`),
   checked by the `require_api_token` middleware on the `api` group. Tokens are created
@@ -74,6 +74,7 @@ section when the port is complete.
 - MCP and the HTTP API share one service layer and validation.
 - Agents get reader text (paged markdown), never raw archive HTML.
 - Server-side fetches must block non-public addresses: every fetch of a page or its resources goes through `services::fetch::Fetcher`, never through the framework's shared HTTP client.
+- A new bookmark takes its defaults from the settings (unread, auto-tagging rules, Wayback) in `actions::bookmarks`, so every way of adding one behaves the same; saving an existing URL again does not reapply them.
 - Background jobs are not edits: they must not change a bookmark's modified time, so they write with plain queries instead of `update!`.
 - Archive files live on disk (gzipped) in the data directory, not in the database.
 

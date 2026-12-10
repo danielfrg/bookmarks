@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Tag } from '../types.ts';
-import { filterTags, moveItem, normalizeTagName, wouldMerge } from './pages.ts';
+import { clampItemsPerPage, filterTags, importSummary, moveItem, normalizeTagName, wouldMerge } from './pages.ts';
 
 const tags: Tag[] = [
     { id: 1, name: 'go', count: 3 },
@@ -44,5 +44,25 @@ describe('moveItem', () => {
         assert.deepEqual(moveItem(ids, 2, 1), [1, 2, 3]);
         assert.notEqual(moveItem(ids, 1, 1), ids);
         assert.deepEqual(ids, [1, 2, 3]);
+    });
+});
+
+describe('clampItemsPerPage', () => {
+    it('rounds and keeps the value between 10 and 100', () => {
+        assert.equal(clampItemsPerPage(5), 10);
+        assert.equal(clampItemsPerPage(500), 100);
+        assert.equal(clampItemsPerPage(25.6), 26);
+        assert.equal(clampItemsPerPage('40'), 40);
+    });
+    it('falls back to 30 for what is not a number', () => {
+        assert.equal(clampItemsPerPage(''), 30);
+        assert.equal(clampItemsPerPage('abc'), 30);
+        assert.equal(clampItemsPerPage(NaN), 30);
+    });
+});
+
+describe('importSummary', () => {
+    it('counts what an import did', () => {
+        assert.equal(importSummary({ created: 1, updated: 2, skipped: 3 }), 'Created 1, updated 2, skipped 3');
     });
 });

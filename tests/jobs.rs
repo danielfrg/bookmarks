@@ -2,7 +2,8 @@ use std::path::Path;
 
 use app::actions::archives::{self, NewArchive};
 use app::actions::bookmarks::{self, Capture, Changes, Saved};
-use app::jobs::{CapturePage, ExtractReaderText, FetchMetadata};
+use app::actions::settings;
+use app::jobs::{CapturePage, ExtractReaderText, FetchMetadata, SaveToWayback};
 use app::models::{Archive, Bookmark, ReaderStatus, ReaderText, Source};
 use app::services::search::{self, Search};
 use app::testing::TEST_DATA_DIR;
@@ -324,6 +325,60 @@ async fn a_replaced_preview_is_deleted_with_its_last_user(app: Application) -> l
 
     bookmarks::delete(Bookmark::find_or_fail(two.id).await?).await?;
     assert!(!file.exists());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn metadata_leaves_the_images_that_are_turned_off(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("quiet.example.com/*", HEAD);
+    settings::update(settings::Changes {
+        favicons_enabled: Some(false),
+        previews_enabled: Some(false),
+        ..Default::default()
+    })
+    .await?;
+    let saved = bookmark("https://quiet.example.com/post", "").await?;
+
+    app.job(FetchMetadata { bookmark_id: saved.id })
+        .await
+        .assert_succeeded();
+
+    let bookmark = Bookmark::find_or_fail(saved.id).await?;
+    assert_eq!(bookmark.title, "Fetched title");
+    assert_eq!(bookmark.favicon_file, None);
+    assert_eq!(bookmark.preview_file, None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_wayback_snapshot_is_remembered(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("web.archive.org/save/*", "saved");
+    let saved = bookmark("https://example.com/kept", "Kept").await?;
+    app.travel(1.hour());
+
+    app.job(SaveToWayback { bookmark_id: saved.id })
+        .await
+        .assert_succeeded();
+
+    let bookmark = Bookmark::find_or_fail(saved.id).await?;
+    let snapshot = bookmark.web_archive_url.expect("a snapshot URL");
+    assert!(snapshot.starts_with("https://web.archive.org/"), "{snapshot}");
+    assert!(snapshot.ends_with("https://example.com/kept"), "{snapshot}");
+    assert_eq!(bookmark.updated_at, saved.updated_at, "a job is not an edit");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_wayback_save_that_is_refused_is_tried_again(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("web.archive.org/save/*", client::response().status(429));
+    let saved = bookmark("https://example.com/busy", "Busy").await?;
+
+    app.job(SaveToWayback { bookmark_id: saved.id }).await.assert_failed();
+
+    assert_eq!(Bookmark::find_or_fail(saved.id).await?.web_archive_url, None);
 
     Ok(())
 }

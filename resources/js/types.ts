@@ -93,6 +93,9 @@ export interface Draft {
     existing: Bookmark | null;
     /** What the page says about itself; empty when it could not be fetched. */
     metadata: { title: string; description: string; preview_image_url: string };
+    /** What a new bookmark of this URL gets unless the form says otherwise. */
+    auto_tags: string[];
+    default_unread: boolean;
 }
 
 export interface SavedSearch {
@@ -126,3 +129,19 @@ export interface CreatedToken {
 }
 
 export type SettingsSection = 'general' | 'metadata' | 'auto-tagging' | 'import-export' | 'api';
+
+export interface Settings {
+    default_unread: boolean;
+    items_per_page: number;
+    favicons_enabled: boolean;
+    previews_enabled: boolean;
+    wayback_enabled: boolean;
+    auto_tag_rules: string;
+}
+
+/** What importing a Netscape file did. */
+export interface ImportResult {
+    created: number;
+    updated: number;
+    skipped: number;
+}

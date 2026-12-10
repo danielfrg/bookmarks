@@ -1,7 +1,7 @@
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::{ApiToken, Archive, Bookmark, FilterUnread, ReaderStatus, SavedSearch, Source, Tag};
+use crate::models::{ApiToken, Archive, Bookmark, FilterUnread, ReaderStatus, SavedSearch, Settings, Source, Tag};
 
 /// The bookmark shape shared by the API's clients.
 #[derive(Serialize)]
@@ -94,6 +94,29 @@ impl From<ApiToken> for TokenResource {
             prefix: token.prefix,
             created_at: token.created_at,
             last_used_at: token.last_used_at,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct SettingsResource {
+    pub default_unread: bool,
+    pub items_per_page: i64,
+    pub favicons_enabled: bool,
+    pub previews_enabled: bool,
+    pub wayback_enabled: bool,
+    pub auto_tag_rules: String,
+}
+
+impl From<Settings> for SettingsResource {
+    fn from(settings: Settings) -> Self {
+        Self {
+            default_unread: settings.default_unread,
+            items_per_page: settings.items_per_page,
+            favicons_enabled: settings.favicons_enabled,
+            previews_enabled: settings.previews_enabled,
+            wayback_enabled: settings.wayback_enabled,
+            auto_tag_rules: settings.auto_tag_rules,
         }
     }
 }

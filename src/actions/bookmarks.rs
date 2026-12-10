@@ -1,11 +1,13 @@
 use laravel::db;
 use laravel::errors::Status;
 use laravel::model::create;
+use laravel::time::Timestamp;
 
 use crate::config::bookmarks::Bookmarks;
-use crate::jobs::{CapturePage, FetchMetadata, remove_preview_if_unused};
-use crate::models::{Bookmark, Tag};
+use crate::jobs::{CapturePage, FetchMetadata, SaveToWayback, remove_preview_if_unused};
+use crate::models::{Bookmark, Settings, Tag};
 use crate::services::{archive_files, search};
+use crate::support::auto_tags::auto_tags;
 use crate::support::url;
 
 /// The fields a caller may set; `None` leaves the field as it is.
@@ -16,6 +18,10 @@ pub struct Changes {
     pub notes: Option<String>,
     pub tags: Option<Vec<String>>,
     pub unread: Option<bool>,
+    /// When it was added and last modified, for a bookmark that comes from somewhere else. Only a
+    /// new bookmark takes them.
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
 }
 
 pub enum Saved {
@@ -60,6 +66,13 @@ pub async fn save_with(url: &str, changes: Changes, capture: Capture) -> laravel
                 .dispatch()
                 .await?;
             }
+            if Settings::current().await?.wayback_enabled {
+                SaveToWayback {
+                    bookmark_id: bookmark.id,
+                }
+                .dispatch()
+                .await?;
+            }
         }
         Saved::Merged(bookmark) => {
             if capture == Capture::Server && bookmark.archives.is_empty() {
@@ -82,7 +95,9 @@ async fn store(url: &str, changes: Changes) -> laravel::Result<Saved> {
         return Ok(Saved::Merged(update(existing, None, changes).await?));
     }
 
-    match db::transaction(async |_| create(url, &normalized, &changes).await).await {
+    let new = for_new_bookmark(url, changes.clone(), &Settings::current().await?);
+
+    match db::transaction(async |_| create(url, &normalized, &new).await).await {
         Ok(bookmark) => Ok(Saved::Created(bookmark)),
         // A concurrent save of the same URL won the race, so merge into it...
         Err(error) if db::is_unique_violation(&error) => {
@@ -94,6 +109,18 @@ async fn store(url: &str, changes: Changes) -> laravel::Result<Saved> {
         }
         Err(error) => Err(error),
     }
+}
+
+/// A new bookmark is unread when the settings say so and the save does not, and gets the tags of
+/// the auto-tagging rules its URL matches.
+fn for_new_bookmark(url: &str, mut changes: Changes, settings: &Settings) -> Changes {
+    changes.unread = changes.unread.or(Some(settings.default_unread));
+
+    let mut tags = changes.tags.unwrap_or_default();
+    tags.extend(auto_tags(&settings.auto_tag_rules, url));
+    changes.tags = Some(tags);
+
+    changes
 }
 
 /// Applies `changes`, and `url` when given, to `bookmark`.
@@ -149,6 +176,10 @@ async fn create(url: &str, normalized: &str, changes: &Changes) -> laravel::Resu
     }
     if let Some(unread) = changes.unread {
         create = create.unread(unread);
+    }
+
+    if let Some(added) = changes.created_at {
+        create = create.created_at(added).updated_at(changes.updated_at.unwrap_or(added));
     }
 
     let bookmark = create.await?;

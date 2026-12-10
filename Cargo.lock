@@ -355,9 +355,11 @@ name = "bookmarks"
 version = "0.1.0"
 dependencies = [
  "dom_smoothie",
+ "ego-tree",
  "flate2",
  "hex",
  "htmd",
+ "idna",
  "laravel-rust",
  "lol_html",
  "mimalloc",

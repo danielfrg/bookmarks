@@ -2,8 +2,8 @@ use laravel::http::middleware::LimitUploads;
 use laravel::prelude::*;
 
 use crate::http::handlers::api::{
-    archives, bookmark_checks, bookmarks, bulk_actions, captures, reader_extractions, reader_texts,
-    saved_search_orders, saved_searches, tags,
+    archives, bookmark_checks, bookmarks, bulk_actions, captures, netscape_exports, netscape_imports,
+    reader_extractions, reader_texts, saved_search_orders, saved_searches, settings, tags,
 };
 
 pub fn routes(route: &mut Router, uploads: LimitUploads) {
@@ -33,4 +33,12 @@ pub fn routes(route: &mut Router, uploads: LimitUploads) {
     route.get("/saved-searches/{saved_search}", saved_searches::show);
     route.put("/saved-searches/{saved_search}", saved_searches::update);
     route.delete("/saved-searches/{saved_search}", saved_searches::destroy);
+
+    route.get("/settings", settings::show);
+    route.patch("/settings", settings::update);
+
+    route
+        .post("/import/netscape", netscape_imports::store)
+        .middleware(uploads);
+    route.get("/export/netscape", netscape_exports::show);
 }

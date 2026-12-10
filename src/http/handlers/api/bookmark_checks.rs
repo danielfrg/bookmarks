@@ -3,9 +3,10 @@ use laravel::prelude::*;
 use serde::Serialize;
 
 use crate::http::resources::BookmarkResource;
-use crate::models::Bookmark;
+use crate::models::{Bookmark, Settings, Tag};
 use crate::services::fetch::Fetcher;
 use crate::services::metadata::{self, Metadata};
+use crate::support::auto_tags::auto_tags;
 use crate::support::url;
 
 #[laravel::query]
@@ -32,8 +33,15 @@ pub async fn show(Query(query): Query<CheckQuery>) -> laravel::Result<Json<Bookm
         basic_capture_only: bookmark.as_ref().is_some_and(Bookmark::has_only_basic_captures),
         bookmark: bookmark.map(Into::into),
         metadata: page_metadata(&query.url).await,
-        auto_tags: Vec::new(),
+        auto_tags: tags_for(&query.url).await?,
     }))
+}
+
+/// The tags the auto-tagging rules would add to a new bookmark of `url`.
+pub async fn tags_for(url: &str) -> laravel::Result<Vec<String>> {
+    let settings = Settings::current().await?;
+
+    Ok(Tag::normalize_names(auto_tags(&settings.auto_tag_rules, url)))
 }
 
 /// The page's metadata, remembered for a while: the add form asks again as the URL is typed. A

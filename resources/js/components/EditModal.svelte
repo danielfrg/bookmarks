@@ -43,7 +43,7 @@
         description: orig?.description ?? '',
         notes: orig?.notes ?? '',
         tags: [...(orig?.tags ?? [])],
-        unread: orig?.unread ?? false,
+        unread: orig?.unread ?? untrack(() => draft?.default_unread ?? false),
     });
     let tagText = $state('');
 
@@ -87,7 +87,7 @@
     });
 
     // A new page fills the title and description the user has not touched with what it says about
-    // itself.
+    // itself, and the tags with those of the auto-tagging rules.
     let prefilledFor = '';
     $effect(() => {
         if (mode !== 'create' || !draft || existing || draft.url !== form.url.trim() || prefilledFor === draft.url) return;
@@ -96,6 +96,7 @@
         untrack(() => {
             if (!touched.has('title') && found.title) form.title = found.title;
             if (!touched.has('description') && found.description) form.description = found.description;
+            if (!touched.has('tags')) form.tags = [...draft.auto_tags];
         });
     });
 

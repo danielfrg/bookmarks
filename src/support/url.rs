@@ -1,3 +1,15 @@
+pub const MAX_URL_LENGTH: usize = 2048;
+
+/// Whether a bookmark can have this URL: http or https, with a host, and not over-long.
+pub fn is_valid(raw: &str) -> bool {
+    let trimmed = raw.trim();
+
+    trimmed.len() <= MAX_URL_LENGTH
+        && url::Url::parse(trimmed).is_ok_and(|url| {
+            matches!(url.scheme(), "http" | "https") && url.host_str().is_some_and(|host| !host.is_empty())
+        })
+}
+
 /// Normalizes a URL for duplicate detection: lower-case scheme and host, keep userinfo and an
 /// explicit port, strip trailing slashes from the path, sort query pairs by (key, value) and
 /// re-encode them, keep the fragment. Input that cannot be parsed is returned trimmed.

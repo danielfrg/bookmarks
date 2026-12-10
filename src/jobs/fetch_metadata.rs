@@ -4,7 +4,7 @@ use laravel::db;
 use laravel::queue::{Attempt, Queueable, job};
 
 use crate::config::bookmarks::Bookmarks;
-use crate::models::Bookmark;
+use crate::models::{Bookmark, Settings};
 use crate::services::fetch::{BlockedAddress, Fetcher};
 use crate::services::{images, metadata, search};
 
@@ -56,8 +56,10 @@ impl FetchMetadata {
         search::index(id).await?;
 
         // The images are extras: a failure is logged, and the job is still done.
+        let settings = Settings::current().await?;
         let favicon = match config.favicon_provider.as_str() {
             "" => None,
+            _ if !settings.favicons_enabled => None,
             provider => images::download_favicon(&fetcher, provider, &bookmark.url, &config.favicons_dir())
                 .await
                 .inspect_err(|error| tracing::warn!(bookmark = bookmark.id, %error, "favicon not downloaded"))
@@ -65,6 +67,7 @@ impl FetchMetadata {
         };
         let preview = match page.preview_image_url.as_str() {
             "" => None,
+            _ if !settings.previews_enabled => None,
             image => images::download_preview(&fetcher, image, &config.previews_dir())
                 .await
                 .inspect_err(|error| tracing::warn!(bookmark = bookmark.id, %error, "preview not downloaded"))

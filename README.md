@@ -75,6 +75,20 @@ Create API tokens in the web UI under **Settings → API**: give each app its ow
 named token (the Chrome extension, an agent). Every request to `/api` must send one,
 as `Authorization: Bearer <token>`.
 
+### Settings
+
+**Settings** in the web UI holds what can change while the app runs: whether new
+bookmarks start unread, how many are listed per page, whether favicons and preview
+images are downloaded, and whether new bookmarks are sent to the Internet Archive.
+
+**Auto-tagging** adds tags to new bookmarks by URL. One rule per line: a URL pattern
+followed by the tags to add, for example `example.com/blog reading tech`. A host also
+matches its subdomains, a path matches its subpaths, and `#` starts a comment.
+
+**Import & export** moves bookmarks in and out as a Netscape HTML file, the format
+browsers and other bookmark managers use. Importing a URL that is already saved adds
+the file's tags to it and never erases what is stored.
+
 ### Endpoints
 
 - `/mcp`: MCP server (search and read bookmarks)

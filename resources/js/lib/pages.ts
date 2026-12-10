@@ -1,4 +1,4 @@
-import type { Tag } from '@/types';
+import type { ImportResult, Tag } from '../types.ts';
 
 /** Tag names are stored lower-case without "#". */
 export function normalizeTagName(name: string): string {
@@ -24,4 +24,19 @@ export function moveItem(ids: number[], index: number, dir: -1 | 1): number[] {
     if (index < 0 || index >= ids.length || to < 0 || to >= ids.length) return next;
     [next[index], next[to]] = [next[to], next[index]];
     return next;
+}
+
+export const DEFAULT_ITEMS_PER_PAGE = 30;
+export const MIN_ITEMS_PER_PAGE = 10;
+export const MAX_ITEMS_PER_PAGE = 100;
+
+/** Items per page from user input: rounded, clamped to 10-100, default 30 when not a number. */
+export function clampItemsPerPage(value: number | string): number {
+    const n = typeof value === 'number' ? value : Number(String(value).trim());
+    if (String(value).trim() === '' || !Number.isFinite(n)) return DEFAULT_ITEMS_PER_PAGE;
+    return Math.min(MAX_ITEMS_PER_PAGE, Math.max(MIN_ITEMS_PER_PAGE, Math.round(n)));
+}
+
+export function importSummary(r: ImportResult): string {
+    return `Created ${r.created}, updated ${r.updated}, skipped ${r.skipped}`;
 }

@@ -6,6 +6,7 @@ pub mod bulk_actions;
 pub mod captures;
 pub mod favicons;
 pub mod health;
+pub mod netscape_imports;
 pub mod previews;
 pub mod reader_extractions;
 pub mod saved_search_orders;

@@ -6,18 +6,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::bookmarks::{self, Saved, UrlTaken};
 use crate::http::handlers::api::archives::newest_first;
-use crate::http::handlers::api::bookmark_checks::page_metadata;
+use crate::http::handlers::api::bookmark_checks::{page_metadata, tags_for};
 use crate::http::handlers::api::bookmarks::saved_expr;
 use crate::http::handlers::api::saved_searches::in_order;
 use crate::http::requests::{EditBookmark, NewBookmark};
 use crate::http::resources::{ArchiveResource, BookmarkResource, TagResource};
-use crate::models::{Bookmark, ReaderStatus, ReaderText, SavedSearch, Sort, Tag};
+use crate::models::{Bookmark, ReaderStatus, ReaderText, SavedSearch, Settings, Sort, Tag};
 use crate::services::metadata::Metadata;
 use crate::services::search::{self, Search};
 use crate::support::query::Expr;
 use crate::support::url;
-
-pub const PAGE_SIZE: u64 = 30;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -103,6 +101,9 @@ struct Draft {
     existing: Option<BookmarkResource>,
     /// What the page says about itself, to prefill the form. Empty when it cannot be fetched.
     metadata: Metadata,
+    /// What a new bookmark of this URL gets unless the form says otherwise.
+    auto_tags: Vec<String>,
+    default_unread: bool,
 }
 
 impl ListQuery {
@@ -228,7 +229,10 @@ pub async fn index(Query(query): Query<ListQuery>) -> laravel::Result<Response> 
         None => search.count().await?,
     };
 
-    let last_page = total.div_ceil(PAGE_SIZE).max(1);
+    let settings = Settings::current().await?;
+    let page_size = settings.items_per_page.unsigned_abs().max(1);
+
+    let last_page = total.div_ceil(page_size).max(1);
     if query.page > last_page {
         let last = ListQuery {
             page: last_page,
@@ -240,11 +244,11 @@ pub async fn index(Query(query): Query<ListQuery>) -> laravel::Result<Response> 
 
     let viewing = opened(query.view).await?;
     let editing = opened(query.edit).await?;
-    let draft = draft(&query).await?;
+    let draft = draft(&query, &settings).await?;
     let reading = reading(query.read).await?;
 
-    let offset = (query.page - 1) * PAGE_SIZE;
-    let bookmarks = inertia::try_lazy(move || page_of(search, total, offset));
+    let offset = (query.page - 1) * page_size;
+    let bookmarks = inertia::try_lazy(move || page_of(search, total, page_size, offset));
     let tags = inertia::try_lazy(all_tags);
     let saved_searches = inertia::try_lazy(in_order);
 
@@ -254,7 +258,7 @@ pub async fn index(Query(query): Query<ListQuery>) -> laravel::Result<Response> 
             filters => query.filters(),
             bookmarks => bookmarks,
             total,
-            page_size => PAGE_SIZE,
+            page_size,
             search_error,
             tags => tags,
             saved_searches => saved_searches,
@@ -347,7 +351,7 @@ async fn reading(id: Option<i64>) -> laravel::Result<Option<Reading>> {
     }))
 }
 
-async fn draft(query: &ListQuery) -> laravel::Result<Option<Draft>> {
+async fn draft(query: &ListQuery, settings: &Settings) -> laravel::Result<Option<Draft>> {
     if !query.is_adding() {
         return Ok(None);
     }
@@ -370,19 +374,21 @@ async fn draft(query: &ListQuery) -> laravel::Result<Option<Draft>> {
     };
 
     Ok(Some(Draft {
-        url,
         title: query.title.clone().unwrap_or_default(),
         existing: existing.map(Into::into),
         metadata,
+        auto_tags: tags_for(&url).await?,
+        default_unread: settings.default_unread,
+        url,
     }))
 }
 
-async fn page_of(search: Search, total: u64, offset: u64) -> laravel::Result<Vec<BookmarkResource>> {
+async fn page_of(search: Search, total: u64, page_size: u64, offset: u64) -> laravel::Result<Vec<BookmarkResource>> {
     if total == 0 {
         return Ok(Vec::new());
     }
 
-    let hits = search.hits(PAGE_SIZE, offset).await?;
+    let hits = search.hits(page_size, offset).await?;
 
     Ok(hits.into_iter().map(|hit| hit.bookmark.into()).collect())
 }
