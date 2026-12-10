@@ -20,7 +20,6 @@ laravel-rust = { version = "0.3", features = ["database-sqlite"] }
 lol_html = "3.0.3"
 mimalloc = "0.1"
 pdf-extract = "0.12.1"
-rusqlite = "0.43.0"
 scraper = "0.29.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

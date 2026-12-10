@@ -9,13 +9,6 @@ Read `PRODUCT.md` for user intent and `DESIGN.md` before changing the frontend.
 The `README.md` and `justfile` are for humans: keep them current when changes are
 user facing, avoid big restructures.
 
-## Migration
-
-The app is being ported from a Go + Svelte implementation that still lives on the
-`main` branch (`cmd/`, `internal/`, `frontend/`). It is the reference for behavior:
-read it with `git show main:<path>` and port behavior, not structure. Remove this
-section when the port is complete.
-
 ## Project Layout
 
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, routing, and middleware.
@@ -31,7 +24,7 @@ section when the port is complete.
 - `src/jobs/` — Background work, run by `queue:work`: `FetchMetadata`, `CapturePage`, `ExtractReaderText`, `SaveToWayback`.
 - `src/support/` — Framework-free helpers: URL normalization, auto-tagging rules, and the search query language in `query/`.
 - `src/config/` — Application configuration structs; `bookmarks.rs` holds the app's own settings (`BOOKMARKS_*`).
-- `src/console/` — Console commands. `start.rs` (`start`) is what the container runs: migrations, then the server and a queue worker as child processes that stop together. `import_legacy.rs` (`import:legacy <file>`) copies the old app's database and is temporary: delete it with its test and the `rusqlite` dependency once production is imported.
+- `src/console/` — Console commands. `start.rs` (`start`) is what the container runs: migrations, then the server and a queue worker as child processes that stop together.
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia Svelte page components.
 - `resources/js/layouts/` — Page layouts (`AppLayout.svelte` wraps every page).

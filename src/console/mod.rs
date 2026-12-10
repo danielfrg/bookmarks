@@ -1,4 +1,3 @@
-mod import_legacy;
 mod start;
 
 use laravel::schedule::{self, Schedule};
