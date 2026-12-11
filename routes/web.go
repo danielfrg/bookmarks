@@ -6,11 +6,11 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
-	"app/handlers/api/netscapeexports"
 	"app/handlers/archives"
 	"app/handlers/bookmarks"
 	"app/handlers/bulkactions"
 	"app/handlers/captures"
+	"app/handlers/netscapeexports"
 	"app/handlers/netscapeimports"
 	"app/handlers/readerextractions"
 	"app/handlers/savedsearches"

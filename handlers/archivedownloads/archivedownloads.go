@@ -6,8 +6,8 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
-	"app/handlers/archivefiles"
 	"app/models"
+	"app/services/archivefiles"
 )
 
 func Show(r *web.Request) *web.Response {
@@ -25,7 +25,7 @@ func Show(r *web.Request) *web.Response {
 	}
 	disposition := fmt.Sprintf(`attachment; filename="bookmark-%d-%d.%s"`, archive.BookmarkID, archive.ID, extension)
 
-	return archivefiles.Contents(r, archive).
+	return archivefiles.Serve(r, archive).
 		WithHeader("Content-Disposition", disposition).
 		WithHeader("Content-Security-Policy", "default-src 'none'; sandbox")
 }

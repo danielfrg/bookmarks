@@ -4,6 +4,7 @@
 package capture
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"strings"
 
 	"go.laravel.com/date"
+	"golang.org/x/net/html"
 
 	"app/services/fetch"
 )
@@ -75,25 +77,35 @@ func Page(ctx context.Context, fetcher *fetch.Fetcher, pageURL string) (*Capture
 	case "application/pdf":
 		return &Capture{ContentType: "application/pdf", Body: page.Body}, nil
 	case "text/html", "application/xhtml+xml":
-		source := lossy(page.Body)
-		base, err := baseURL(source, page.FinalURL)
-		if err != nil {
-			return nil, err
-		}
-		header := fmt.Sprintf(
-			`<meta charset="utf-8"><!-- Basic capture of %s at %d -->`,
-			strings.ReplaceAll(pageURL, "--", "- -"),
-			date.Now(ctx).Unix(),
-		)
-		rewritten, err := rewrite(source, base, fetchResources(ctx, fetcher, source, base), header)
-		if err != nil {
-			return nil, err
-		}
-
-		return &Capture{ContentType: "text/html; charset=utf-8", Body: []byte(rewritten)}, nil
+		return selfContained(ctx, fetcher, page, pageURL)
 	default:
 		return nil, ErrUnsupported
 	}
+}
+
+// selfContained captures an HTML page. The whole page is held as a tree, which maxPageBytes
+// bounds. The page is read as UTF-8 whatever it declares: what is not valid UTF-8 becomes U+FFFD.
+func selfContained(ctx context.Context, fetcher *fetch.Fetcher, page *fetch.Fetched, pageURL string) (*Capture, error) {
+	// Scripting is on (the default), so the contents of a <noscript> are text that goes away
+	// with it, instead of elements the parser may move out of it.
+	doc, err := html.Parse(strings.NewReader(lossy(page.Body)))
+	if err != nil {
+		// Only a page nested too deep is refused, and it will be the next time too.
+		return nil, &Error{message: "the page could not be parsed: " + err.Error()}
+	}
+	base, err := baseURL(doc, page.FinalURL)
+	if err != nil {
+		return nil, err
+	}
+	rewrite(doc, base, fetchResources(ctx, fetcher, doc, base))
+	prepend(doc, fmt.Sprintf(" Basic capture of %s at %d ", pageURL, date.Now(ctx).Unix()))
+
+	var out bytes.Buffer
+	if err := html.Render(&out, doc); err != nil {
+		return nil, fmt.Errorf("the page could not be written: %w", err)
+	}
+
+	return &Capture{ContentType: "text/html; charset=utf-8", Body: out.Bytes()}, nil
 }
 
 func mediaType(page *fetch.Fetched) string {
@@ -113,17 +125,17 @@ func mediaType(page *fetch.Fetched) string {
 }
 
 // baseURL is the URL that relative references resolve against: <base href> when the page has one.
-func baseURL(source, pageURL string) (*url.URL, error) {
+func baseURL(doc *html.Node, pageURL string) (*url.URL, error) {
 	page, err := url.Parse(pageURL)
 	if err != nil || !page.IsAbs() {
 		return nil, errors.New("the page URL is not valid")
 	}
 
-	for tag := range startTags(source) {
-		if tag.Data != "base" {
+	for node := range elements(doc) {
+		if node.Data != "base" {
 			continue
 		}
-		href, found := attribute(tag.Attr, "href")
+		href, found := attribute(node, "href")
 		if !found || strings.TrimSpace(href) == "" {
 			continue
 		}
@@ -145,8 +157,8 @@ type resources struct {
 }
 
 // fetchResources fetches the page's stylesheets and images within a budget.
-func fetchResources(ctx context.Context, fetcher *fetch.Fetcher, source string, base *url.URL) resources {
-	stylesheets, images := referenced(source, base)
+func fetchResources(ctx context.Context, fetcher *fetch.Fetcher, doc *html.Node, base *url.URL) resources {
+	stylesheets, images := referenced(doc, base)
 
 	found := resources{stylesheets: map[string]string{}, images: map[string]string{}}
 	count, total := 0, 0
@@ -177,12 +189,12 @@ func fetchResources(ctx context.Context, fetcher *fetch.Fetcher, source string, 
 
 // referenced lists the absolute URLs of the page's stylesheets and images, in document order,
 // without repeats.
-func referenced(source string, base *url.URL) (stylesheets, images []string) {
-	for tag := range startTags(source) {
-		switch tag.Data {
+func referenced(doc *html.Node, base *url.URL) (stylesheets, images []string) {
+	for node := range elements(doc) {
+		switch node.Data {
 		case "link":
-			href, found := attribute(tag.Attr, "href")
-			rel, _ := attribute(tag.Attr, "rel")
+			href, found := attribute(node, "href")
+			rel, _ := attribute(node, "rel")
 			if !found || !isStylesheet(rel) {
 				continue
 			}
@@ -190,7 +202,7 @@ func referenced(source string, base *url.URL) (stylesheets, images []string) {
 				stylesheets = append(stylesheets, resolved)
 			}
 		case "img":
-			src, found := attribute(tag.Attr, "src")
+			src, found := attribute(node, "src")
 			if !found || strings.HasPrefix(strings.TrimSpace(src), "data:") {
 				continue
 			}

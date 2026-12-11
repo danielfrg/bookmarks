@@ -2,8 +2,10 @@ package feature_test
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"go.laravel.com/httpclienttest"
 
@@ -67,15 +69,15 @@ func TestAPageIsMadeSelfContainedAndInert(t *testing.T) {
 		}
 	}
 	for _, kept := range []string{
-		`<head><meta charset="utf-8"><!-- Basic capture of https://example.com/article at `,
+		`<head><meta charset="utf-8"/><!-- Basic capture of https://example.com/article at `,
 		`<style media="screen">body{background:url("https://cdn.example.com/site/bg.png")}`,
 		`url('data:image/png;base64,AA==')`,
-		`<img src="data:image/png;base64,iVBORw==" alt="logo">`,
+		`<img src="data:image/png;base64,iVBORw==" alt="logo"/>`,
 		`src="https://cdn.example.com/site/img/missing.png"`,
 		`href="https://cdn.example.com/site/next.html"`,
 		`href="#top"`,
 		`href="https://cdn.example.com/favicon.ico"`,
-		"<!doctype html><html>",
+		"<!DOCTYPE html><html>",
 		"<title>Captured</title>",
 		"Hello",
 	} {
@@ -114,10 +116,76 @@ func TestAPageWithoutAContentTypeIsRecognizedByItsContents(t *testing.T) {
 		t.Errorf("got %+v, %v", paper, err)
 	}
 	page, err := capture.Page(client.Context(), fetcher, "https://example.com/page")
-	if err != nil || page.ContentType != "text/html; charset=utf-8" || string(page.Body) != "<!DOCTYPE html><p>Hello</p>" {
-		t.Errorf("got %+v, %v", page, err)
+	if err != nil || page.ContentType != "text/html; charset=utf-8" {
+		t.Fatalf("got %+v, %v", page, err)
+	}
+	complete := regexp.MustCompile(`^<!DOCTYPE html><html><head><meta charset="utf-8"/>` +
+		`<!-- Basic capture of https://example\.com/page at \d+ --></head><body><p>Hello</p></body></html>$`)
+	if !complete.Match(page.Body) {
+		t.Errorf("got %s", page.Body)
 	}
 	if _, err := capture.Page(client.Context(), fetcher, "https://example.com/data"); !errors.Is(err, capture.ErrUnsupported) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestAPageInAnotherEncodingIsReadAsUTF8(t *testing.T) {
+	client := tests.New(t)
+	httpclienttest.New(client).Respond("example.com/latin1", httpclienttest.
+		Text("<html><head><meta charset=\"iso-8859-1\"><title>Caf\xe9</title></head><body><p>na\xefve \u00fcber</p></body></html>").
+		WithHeader("Content-Type", "text/html; charset=iso-8859-1"))
+
+	captured, err := capture.Page(client.Context(), fetch.New(false), "https://example.com/latin1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(captured.Body)
+
+	if captured.ContentType != "text/html; charset=utf-8" || !utf8.ValidString(out) {
+		t.Errorf("got %s: %q", captured.ContentType, out)
+	}
+	for _, kept := range []string{`<meta charset="utf-8"/>`, "<title>Caf\ufffd</title>", "<p>na\ufffdve \u00fcber</p>"} {
+		if !strings.Contains(out, kept) {
+			t.Errorf("%s is missing:\n%s", kept, out)
+		}
+	}
+	if strings.Contains(out, "iso-8859-1") {
+		t.Errorf("the page's own charset is kept:\n%s", out)
+	}
+}
+
+func TestOnlyWhatThePageShowsWithoutScriptsIsFetched(t *testing.T) {
+	client := tests.New(t)
+	fake := httpclienttest.New(client).
+		Respond("example.com/quiet", httpclienttest.
+			Text(`<noscript><img src="/noscript.png"></noscript><iframe><img src="/iframe.png"></iframe>`+
+				`<template><img src="/template.png"></template><img src="data:image/png;base64,AA==">`+
+				`<img src="/shown.png"><img src="/shown.png"><link rel="stylesheet prefetch" href="/a.css">`).
+			WithHeader("Content-Type", "text/html")).
+		Respond("*", httpclienttest.Status(404))
+
+	if _, err := capture.Page(client.Context(), fetch.New(false), "https://example.com/quiet"); err != nil {
+		t.Fatal(err)
+	}
+
+	fake.AssertSentCount(4)
+	for _, url := range []string{"/quiet", "/a.css", "/template.png", "/shown.png"} {
+		fake.AssertSent(func(request *httpclienttest.Request) bool {
+			return request.URL == "https://example.com"+url
+		})
+	}
+}
+
+func TestAPageNestedTooDeepCannotBeCaptured(t *testing.T) {
+	client := tests.New(t)
+	httpclienttest.New(client).Respond("example.com/deep", httpclienttest.
+		Text("<!DOCTYPE html>"+strings.Repeat("<div>", 600)).
+		WithHeader("Content-Type", "text/html"))
+
+	_, err := capture.Page(client.Context(), fetch.New(false), "https://example.com/deep")
+
+	var reason *capture.Error
+	if !errors.As(err, &reason) || !reason.IsPermanent() {
 		t.Errorf("got %v", err)
 	}
 }

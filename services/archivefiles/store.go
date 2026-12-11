@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
+	"go.laravel.com/web"
 
 	"app/models"
 	"app/services"
@@ -68,6 +69,32 @@ func Store(ctx context.Context, bookmark *models.Bookmark, archive NewArchive) (
 	}
 
 	return stored, nil
+}
+
+// Serve answers with the archive's decompressed contents and its type; 404 when the file is gone.
+func Serve(ctx context.Context, archive models.Archive) *web.Response {
+	contents, found, err := Read(ctx, archive.FileName)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !found {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	contentType := archive.ContentType
+	if contentType == "text/html" {
+		contentType = "text/html; charset=utf-8"
+	}
+
+	return &web.Response{
+		Status: http.StatusOK,
+		Header: http.Header{
+			"Content-Type":           {contentType},
+			"X-Content-Type-Options": {"nosniff"},
+			"Cache-Control":          {"private, max-age=3600"},
+		},
+		Body: contents,
+	}
 }
 
 // mediaType reduces a Content-Type to its lower-case media type ("text/html; charset=utf-8" is "text/html").

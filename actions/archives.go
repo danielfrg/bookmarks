@@ -18,7 +18,7 @@ func AddArchive(ctx context.Context, bookmark *models.Bookmark, archive archivef
 		return models.Archive{}, err
 	}
 
-	if _, err := queue.Dispatch(ctx, jobs.ExtractReaderText{BookmarkID: bookmark.ID}); err != nil {
+	if _, err := queue.Dispatch(ctx, jobs.ExtractReaderText{Bookmark: *bookmark}); err != nil {
 		return models.Archive{}, err
 	}
 

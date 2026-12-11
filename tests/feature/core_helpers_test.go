@@ -3,6 +3,7 @@ package feature_test
 import (
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
@@ -10,11 +11,12 @@ import (
 	"app/models"
 )
 
-// saveBookmark saves url with changes and returns the bookmark the save ended on.
-func mustSave(t *testing.T, client *laraveltest.Client, url string, changes actions.BookmarkChanges) models.Bookmark {
+// mustSave saves url with values and tags (none leaves the tags alone) and returns the bookmark
+// the save ended on.
+func mustSave(t *testing.T, client *laraveltest.Client, url string, values db.Values, tags ...string) models.Bookmark {
 	t.Helper()
 
-	saved, err := actions.SaveBookmark(client.Context(), url, changes)
+	saved, err := actions.SaveBookmark(client.Context(), url, values, tags)
 	if err != nil {
 		t.Fatal(err)
 	}

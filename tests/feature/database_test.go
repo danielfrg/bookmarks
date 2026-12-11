@@ -8,7 +8,6 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 
-	"app/actions"
 	"app/bootstrap"
 	"app/tests"
 )
@@ -25,7 +24,7 @@ func TestADatabaseFileUsesRollbackJournaling(t *testing.T) {
 	}))
 	client.Command("migrate --force").AssertSuccessful()
 
-	mustSave(t, client, "https://example.com/a", actions.BookmarkChanges{Tags: &[]string{"go"}})
+	mustSave(t, client, "https://example.com/a", nil, "go")
 
 	pragma := func(name string) string {
 		t.Helper()

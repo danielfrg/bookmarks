@@ -19,7 +19,7 @@ import (
 // ExtractReaderText extracts reader text from the bookmark's newest readable archive. Content
 // that cannot be extracted is recorded as failed, and is not tried again.
 type ExtractReaderText struct {
-	BookmarkID int64 `json:"bookmark_id"`
+	Bookmark models.Bookmark `json:"bookmark" queue:"model"`
 }
 
 func (ExtractReaderText) JobOptions() queue.Options {
@@ -31,41 +31,37 @@ func (ExtractReaderText) JobOptions() queue.Options {
 }
 
 func (j ExtractReaderText) Handle(ctx context.Context) error {
-	bookmark, found, err := j.bookmark(ctx)
-	if err != nil || !found {
+	archive, err := j.latestArchive(ctx)
+	if err != nil {
 		return err
 	}
-
-	archive := bookmark.LatestReadableArchive()
 	if archive == nil {
-		return storeReaderText(ctx, bookmark.ID, models.ReaderText{Status: models.ReaderNone})
+		return storeReaderText(ctx, j.Bookmark.ID, models.ReaderText{Status: models.ReaderNone})
 	}
 
-	text, err := extract(ctx, archive, bookmark.URL)
+	text, err := extract(ctx, archive, j.Bookmark.URL)
 	if err != nil {
 		return err
 	}
 
 	// Another extraction may have run for a newer archive meanwhile; never overwrite its text
 	// with older content...
-	current, found, err := j.bookmark(ctx)
-	if err != nil || !found {
+	latest, err := j.latestArchive(ctx)
+	if err != nil || latest == nil || latest.ID != archive.ID {
 		return err
 	}
-	if latest := current.LatestReadableArchive(); latest == nil || latest.ID != archive.ID {
-		return nil
-	}
 
-	return storeReaderText(ctx, current.ID, text)
+	return storeReaderText(ctx, j.Bookmark.ID, text)
 }
 
-func (j ExtractReaderText) bookmark(ctx context.Context) (models.Bookmark, bool, error) {
-	bookmark, err := model.Query[models.Bookmark]().Scope(models.Detailed).Find(ctx, j.BookmarkID)
-	if db.IsNotFound(err) {
-		return models.Bookmark{}, false, nil
+// The job carries the bookmark without its archives, so each call reads them as they are now.
+func (j ExtractReaderText) latestArchive(ctx context.Context) (*models.Archive, error) {
+	bookmark := j.Bookmark
+	if err := model.Load(ctx, &bookmark, "archives"); err != nil {
+		return nil, err
 	}
 
-	return bookmark, err == nil, err
+	return bookmark.LatestReadableArchive(), nil
 }
 
 // extract is what the archive's file gives, to store as the bookmark's reader text.

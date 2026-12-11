@@ -5,12 +5,12 @@ import (
 	"context"
 	"errors"
 
+	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
 	"app/actions"
-	"app/handlers/api/savedsearches"
 	"app/http/requests"
 	"app/http/resources"
 	"app/models"
@@ -18,28 +18,27 @@ import (
 )
 
 func Index(r *web.Request) *web.Response {
-	list, err := ListQueryFrom(r)
+	list, err := requests.ListQueryFrom(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
 	matching, err := list.Search(r)
-	var invalid *search.InvalidQuery
+	invalid, unreadable := errors.AsType[*search.InvalidQuery](err)
 	switch {
-	case errors.Is(err, ErrSavedSearchGone):
+	case db.IsNotFound(err):
 		inertia.Flash(r, "notice", "That saved search no longer exists.")
 		list.Saved = nil
 
 		return list.Redirect()
-	case errors.As(err, &invalid):
-	case err != nil:
+	case err != nil && !unreadable:
 		return web.Fail(err)
 	}
 
 	// A search that could not be read finds nothing, rather than everything...
 	var total int
 	var searchError *string
-	if invalid != nil {
+	if unreadable {
 		searchError = &invalid.Message
 	} else if total, err = matching.Count(r); err != nil {
 		return web.Fail(err)
@@ -49,7 +48,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	pageSize := max(int(max(settings.ItemsPerPage, -settings.ItemsPerPage)), 1)
+	pageSize := max(int(settings.ItemsPerPage), 1)
 
 	lastPage := max((total+pageSize-1)/pageSize, 1)
 	if list.Page > lastPage {
@@ -78,7 +77,7 @@ func Index(r *web.Request) *web.Response {
 	offset := (list.Page - 1) * pageSize
 
 	return inertia.Render("Bookmarks/Index", inertia.Props{
-		"filters": list.filters(),
+		"filters": list.Filters(),
 		"bookmarks": inertia.Lazy(func(ctx context.Context) ([]resources.Bookmark, error) {
 			return pageOf(ctx, matching, total, pageSize, offset)
 		}),
@@ -86,7 +85,7 @@ func Index(r *web.Request) *web.Response {
 		"page_size":      pageSize,
 		"search_error":   searchError,
 		"tags":           inertia.Lazy(allTags),
-		"saved_searches": inertia.Lazy(savedsearches.InOrder),
+		"saved_searches": inertia.Lazy(savedSearches),
 		"viewing":        viewing,
 		"editing":        editing,
 		"draft":          draft,
@@ -95,7 +94,7 @@ func Index(r *web.Request) *web.Response {
 }
 
 func Store(r *web.Request) *web.Response {
-	list, err := ListQueryFrom(r)
+	list, err := requests.ListQueryFrom(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -104,7 +103,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	saved, err := actions.SaveBookmark(r, input.URL, input.Changes())
+	saved, err := actions.SaveBookmark(r, input.URL, input.Values(), input.Tags)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -120,7 +119,7 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	list, err := ListQueryFrom(r)
+	list, err := requests.ListQueryFrom(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -129,7 +128,7 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	_, err = actions.UpdateBookmark(r, bookmark, input.NewURL(), input.Changes())
+	_, err = actions.UpdateBookmark(r, bookmark, input.Values(), input.Tags)
 	if errors.Is(err, actions.ErrURLTaken) {
 		return web.Invalid("url", "A bookmark with this URL already exists.")
 	}
@@ -145,7 +144,7 @@ func Destroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	list, err := ListQueryFrom(r)
+	list, err := requests.ListQueryFrom(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -182,4 +181,13 @@ func allTags(ctx context.Context) ([]resources.Tag, error) {
 	}
 
 	return resources.NewTags(tags), nil
+}
+
+func savedSearches(ctx context.Context) ([]resources.SavedSearch, error) {
+	saved, err := model.Query[models.SavedSearch]().Scope(models.InListOrder).Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return resources.NewSavedSearches(saved), nil
 }

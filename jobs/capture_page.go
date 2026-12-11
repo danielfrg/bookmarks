@@ -5,8 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"go.laravel.com/db"
-	"go.laravel.com/model"
 	"go.laravel.com/queue"
 
 	"app/models"
@@ -18,7 +16,7 @@ import (
 
 // CapturePage saves a basic capture of the bookmark's page as a server archive.
 type CapturePage struct {
-	BookmarkID int64 `json:"bookmark_id"`
+	Bookmark models.Bookmark `json:"bookmark" queue:"model"`
 }
 
 func (CapturePage) JobOptions() queue.Options {
@@ -30,20 +28,12 @@ func (CapturePage) JobOptions() queue.Options {
 }
 
 func (j CapturePage) Handle(ctx context.Context) error {
-	bookmark, err := model.Find[models.Bookmark](ctx, j.BookmarkID)
-	if db.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-
-	captured, err := capture.Page(ctx, services.From(ctx).Fetcher, bookmark.URL)
+	captured, err := capture.Page(ctx, services.From(ctx).Fetcher, j.Bookmark.URL)
 	if err != nil {
 		return failWhenPermanent(err)
 	}
 
-	_, err = archivefiles.Store(ctx, &bookmark, archivefiles.NewArchive{
+	_, err = archivefiles.Store(ctx, &j.Bookmark, archivefiles.NewArchive{
 		Source:      models.SourceServer,
 		ContentType: captured.ContentType,
 		DisplayName: "Basic capture",
@@ -56,7 +46,7 @@ func (j CapturePage) Handle(ctx context.Context) error {
 		return err
 	}
 
-	_, err = queue.Dispatch(ctx, ExtractReaderText{BookmarkID: bookmark.ID})
+	_, err = queue.Dispatch(ctx, ExtractReaderText{Bookmark: j.Bookmark})
 
 	return err
 }

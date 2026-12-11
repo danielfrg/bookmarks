@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 
 	"go.laravel.com/db"
@@ -33,18 +34,16 @@ func ImportNetscape(ctx context.Context, html string) (Imported, error) {
 			With("tags").
 			WhereEq("url_normalized", urls.Normalize(entry.URL)).
 			First(ctx)
-
-		var changes BookmarkChanges
-		switch {
-		case db.IsNotFound(err):
-			changes = newFromEntry(entry)
-		case err != nil:
+		if err != nil && !db.IsNotFound(err) {
 			return Imported{}, err
-		default:
-			changes = mergedIntoBookmark(existing, entry)
 		}
 
-		saved, err := SaveBookmarkWith(ctx, entry.URL, changes, CaptureNothing)
+		values, tags := newFromEntry(entry)
+		if err == nil {
+			values, tags = mergedIntoBookmark(existing, entry)
+		}
+
+		saved, err := SaveBookmarkWith(ctx, entry.URL, values, tags, CaptureNothing)
 		if err != nil {
 			return Imported{}, err
 		}
@@ -72,40 +71,42 @@ func ExportNetscape(ctx context.Context) (string, error) {
 	return netscape.Render(bookmarks), nil
 }
 
-func newFromEntry(entry netscape.Entry) BookmarkChanges {
-	return BookmarkChanges{
-		Title:       notEmpty(entry.Title),
-		Description: &entry.Description,
-		Notes:       notEmpty(entry.Notes),
-		Tags:        &entry.Tags,
-		Unread:      &entry.Unread,
-		CreatedAt:   entry.Added,
-		UpdatedAt:   entry.Modified,
+// A new bookmark is read or unread as the file says, and keeps the file's dates: one that was
+// never modified was last modified when it was added.
+func newFromEntry(entry netscape.Entry) (db.Values, []string) {
+	values := filled(entry)
+	values["unread"] = entry.Unread
+	if entry.Added != nil {
+		values["created_at"] = *entry.Added
+		values["updated_at"] = *cmp.Or(entry.Modified, entry.Added)
 	}
+
+	return values, entry.Tags
 }
 
 // Importing over a bookmark adds to it: tags are joined, and an empty or absent value in the
 // file never erases what is stored. Its dates stay as they are.
-func mergedIntoBookmark(existing models.Bookmark, entry netscape.Entry) BookmarkChanges {
-	tags := append(existing.TagNames(), entry.Tags...)
-
-	changes := BookmarkChanges{
-		Title:       notEmpty(entry.Title),
-		Description: notEmpty(entry.Description),
-		Notes:       notEmpty(entry.Notes),
-		Tags:        &tags,
-	}
+func mergedIntoBookmark(existing models.Bookmark, entry netscape.Entry) (db.Values, []string) {
+	values := filled(entry)
 	if entry.Unread {
-		changes.Unread = &entry.Unread
+		values["unread"] = true
 	}
 
-	return changes
+	return values, append(existing.TagNames(), entry.Tags...)
 }
 
-func notEmpty(text string) *string {
-	if text == "" {
-		return nil
+// filled are the entry's texts that are not empty.
+func filled(entry netscape.Entry) db.Values {
+	values := db.Values{}
+	for column, text := range map[string]string{
+		"title":       entry.Title,
+		"description": entry.Description,
+		"notes":       entry.Notes,
+	} {
+		if text != "" {
+			values[column] = text
+		}
 	}
 
-	return &text
+	return values
 }

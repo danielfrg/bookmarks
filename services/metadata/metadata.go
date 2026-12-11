@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
+	"go.laravel.com/cache"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
@@ -32,6 +34,16 @@ func Fetch(ctx context.Context, fetcher *fetch.Fetcher, pageURL string) (Metadat
 	}
 
 	return Parse(strings.ToValidUTF8(string(page.Body), "�"), page.FinalURL), nil
+}
+
+// Lookup is Fetch for a form that asks again as its URL is typed: the answer is remembered for
+// a while, and a page that cannot be fetched has no metadata.
+func Lookup(ctx context.Context, fetcher *fetch.Fetcher, pageURL string) Metadata {
+	found, _ := cache.Remember(ctx, "page-metadata:"+pageURL, 10*time.Minute, func(ctx context.Context) (Metadata, error) {
+		return Fetch(ctx, fetcher, pageURL)
+	})
+
+	return found
 }
 
 // Parse reads the title, the description (description, else og:description) and the preview

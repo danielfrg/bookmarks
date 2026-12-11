@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
 
@@ -33,12 +34,12 @@ func savedWith(t *testing.T, client *laraveltest.Client, url, title string, tags
 	if tags == nil {
 		tags = []string{}
 	}
-	changes := actions.BookmarkChanges{Tags: &tags}
+	values := db.Values{}
 	if title != "" {
-		changes.Title = &title
+		values["title"] = title
 	}
 
-	saved, err := actions.SaveBookmark(client.Context(), url, changes)
+	saved, err := actions.SaveBookmark(client.Context(), url, values, tags)
 	if err != nil {
 		t.Fatal(err)
 	}

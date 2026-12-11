@@ -2,11 +2,13 @@
 package requests
 
 import (
+	"context"
 	"io"
 	"os"
 	"strings"
 	"unicode"
 
+	"go.laravel.com/db"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -19,59 +21,70 @@ import (
 	"app/support/urls"
 )
 
-type NewBookmark struct {
-	URL         string                         `json:"url"`
-	Title       validation.Sometimes[*string]  `json:"title"`
-	Description validation.Sometimes[*string]  `json:"description"`
-	Notes       validation.Sometimes[*string]  `json:"notes"`
-	Tags        validation.Sometimes[[]string] `json:"tags"`
-	Unread      validation.Sometimes[*bool]    `json:"unread"`
+// BookmarkFields are what a save or an edit may set. A text sent empty clears it; tags sent as a
+// list, even an empty one, replace the tags; anything left out, and tags or unread sent as null,
+// stay as they are.
+type BookmarkFields struct {
+	Title       validation.Sometimes[*string] `json:"title"`
+	Description validation.Sometimes[*string] `json:"description"`
+	Notes       validation.Sometimes[*string] `json:"notes"`
+	Tags        []string                      `json:"tags"`
+	Unread      *bool                         `json:"unread"`
 }
+
+// Values are the columns to write, for actions.SaveBookmark and actions.UpdateBookmark.
+func (f *BookmarkFields) Values() db.Values {
+	values := db.Values{
+		"title":       text(f.Title),
+		"description": text(f.Description),
+		"notes":       text(f.Notes),
+	}
+	if f.Unread != nil {
+		values["unread"] = *f.Unread
+	}
+
+	return values
+}
+
+type NewBookmark struct {
+	URL string `json:"url"`
+	BookmarkFields
+}
+
+// BookmarkURL is the rule for a URL a bookmark can have, wherever one is accepted.
+var BookmarkURL = rule.Func(func(_ context.Context, field validation.Field) error {
+	if !urls.IsValid(field.String()) {
+		return field.Fail("The :attribute field must be an http or https URL.")
+	}
+
+	return nil
+})
 
 func (f *NewBookmark) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.URL, rule.Required, rule.Max(urls.MaxLength), rule.URL),
+		rule.Field(&f.URL, rule.Required, rule.Max(urls.MaxLength), BookmarkURL),
 	)
 }
 
-func (f *NewBookmark) Changes() actions.BookmarkChanges {
-	return actions.BookmarkChanges{
-		Title:       text(f.Title),
-		Description: text(f.Description),
-		Notes:       text(f.Notes),
-		Tags:        list(f.Tags),
-		Unread:      sent(f.Unread),
-	}
-}
-
 type EditBookmark struct {
-	URL         validation.Sometimes[*string]  `json:"url"`
-	Title       validation.Sometimes[*string]  `json:"title"`
-	Description validation.Sometimes[*string]  `json:"description"`
-	Notes       validation.Sometimes[*string]  `json:"notes"`
-	Tags        validation.Sometimes[[]string] `json:"tags"`
-	Unread      validation.Sometimes[*bool]    `json:"unread"`
+	URL *string `json:"url"`
+	BookmarkFields
 }
 
 func (f *EditBookmark) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.URL, rule.Max(urls.MaxLength), rule.URL),
+		rule.Field(&f.URL, rule.Max(urls.MaxLength), BookmarkURL),
 	)
 }
 
-// NewURL is the URL to change to; nil leaves it as it is.
-func (f *EditBookmark) NewURL() *string {
-	return sent(f.URL)
-}
-
-func (f *EditBookmark) Changes() actions.BookmarkChanges {
-	return actions.BookmarkChanges{
-		Title:       text(f.Title),
-		Description: text(f.Description),
-		Notes:       text(f.Notes),
-		Tags:        list(f.Tags),
-		Unread:      sent(f.Unread),
+// Values are the columns to write, with the URL when one was sent.
+func (f *EditBookmark) Values() db.Values {
+	values := f.BookmarkFields.Values()
+	if f.URL != nil {
+		values["url"] = *f.URL
 	}
+
+	return values
 }
 
 type RenameTag struct {
@@ -156,14 +169,15 @@ func (f *EditSettings) Rules() validation.Rules {
 	)
 }
 
-func (f *EditSettings) Changes() actions.SettingsChanges {
-	return actions.SettingsChanges{
-		DefaultUnread:   f.DefaultUnread,
-		ItemsPerPage:    f.ItemsPerPage,
-		FaviconsEnabled: f.FaviconsEnabled,
-		PreviewsEnabled: f.PreviewsEnabled,
-		WaybackEnabled:  f.WaybackEnabled,
-		AutoTagRules:    text(f.AutoTagRules),
+// Values are the columns to write, for actions.UpdateSettings.
+func (f *EditSettings) Values() db.Values {
+	return db.Values{
+		"default_unread":   sent(f.DefaultUnread),
+		"items_per_page":   sent(f.ItemsPerPage),
+		"favicons_enabled": sent(f.FaviconsEnabled),
+		"previews_enabled": sent(f.PreviewsEnabled),
+		"wayback_enabled":  sent(f.WaybackEnabled),
+		"auto_tag_rules":   text(f.AutoTagRules),
 	}
 }
 
@@ -327,7 +341,7 @@ func (f *BulkRequest) Parts() (actions.BulkSelection, actions.BulkAction, error)
 // current search matches.
 type BulkSelectionInput struct {
 	IDs         []int64    `json:"ids"`
-	AllMatching *bool      `json:"all_matching"`
+	AllMatching bool       `json:"all_matching"`
 	Action      BulkAction `json:"action"`
 	Tags        []string   `json:"tags"`
 }
@@ -396,30 +410,21 @@ func invalid(field, message string) error {
 	return &web.InputError{Fields: validation.Errors{{Field: field, Messages: []string{message}}}}
 }
 
-// A text field sent empty arrives as null, and means "clear it"...
-func text(field validation.Sometimes[*string]) *string {
-	if !field.Present {
-		return nil
-	}
-	if field.Value == nil {
-		return new("")
+// A text field sent empty arrives as null, and means "clear it": the column holds "", never null.
+func text(field validation.Sometimes[*string]) validation.Sometimes[string] {
+	text := validation.Sometimes[string]{Present: field.Present}
+	if field.Value != nil {
+		text.Value = *field.Value
 	}
 
-	return field.Value
+	return text
 }
 
-func list(field validation.Sometimes[[]string]) *[]string {
-	if !field.Present || field.Value == nil {
-		return nil
+// A setting sent as null stays as it is, like one that was not sent.
+func sent[T any](field *T) validation.Sometimes[T] {
+	if field == nil {
+		return validation.Sometimes[T]{}
 	}
 
-	return &field.Value
-}
-
-func sent[T any](field validation.Sometimes[*T]) *T {
-	if !field.Present {
-		return nil
-	}
-
-	return field.Value
+	return validation.Sometimes[T]{Value: *field, Present: true}
 }

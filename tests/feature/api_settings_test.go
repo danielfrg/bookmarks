@@ -114,7 +114,7 @@ func TestANewBookmarkIsSentToTheWaybackMachineWhenTheSettingIsOn(t *testing.T) {
 
 	api.PatchJSON("/api/settings", object{"wayback_enabled": true})
 	id := apiID(apiSave(api, object{"url": "https://example.com/b"}))
-	queued.AssertPushed(bookmarkJob(id, func(job jobs.SaveToWayback) int64 { return job.BookmarkID }))
+	queued.AssertPushed(bookmarkJob(id, func(job jobs.SaveToWayback) int64 { return job.Bookmark.ID }))
 
 	api.PostJSON("/api/bookmarks?capture=none", object{"url": "https://example.com/b", "title": "Again"})
 	queued.AssertPushedTimes[jobs.SaveToWayback](1)

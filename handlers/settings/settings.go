@@ -59,7 +59,7 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if _, err := actions.UpdateSettings(r, input.Changes()); err != nil {
+	if _, err := actions.UpdateSettings(r, input.Values()); err != nil {
 		return web.Fail(err)
 	}
 

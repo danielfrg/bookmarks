@@ -162,6 +162,11 @@ func TestValidURLsAreAcceptedAndTrimmed(t *testing.T) {
 		AssertCreated().
 		AssertJSON(object{"url": "HTTP://x.com/a?b=1#c"})
 	api.PostJSON("/api/bookmarks", object{"url": longest}).AssertCreated()
+
+	// What a browser has in its address bar is not always a strictly valid URL.
+	for _, url := range []string{"https://my_host.example.com/", "https://example.com/?q=a|b", "https://example.com/100%"} {
+		api.PostJSON("/api/bookmarks", object{"url": url}).AssertCreated().AssertJSON(object{"url": url})
+	}
 }
 
 func TestPatchingTheURL(t *testing.T) {

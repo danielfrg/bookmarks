@@ -57,17 +57,9 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	var saved query.Expr
-	if list.SavedSearch != nil {
-		savedSearch, err := model.Find[models.SavedSearch](r, *list.SavedSearch)
-		if err != nil {
-			return web.Fail(err)
-		}
-		// It was valid when saved, so a rule that no longer parses is our bug...
-		saved, err = savedSearch.Expr()
-		if err != nil {
-			return web.Fail(err)
-		}
+	saved, err := models.SavedSearchRules(r, list.SavedSearch)
+	if err != nil {
+		return web.Fail(err)
 	}
 
 	matching := search.Search{
@@ -122,7 +114,7 @@ func Store(r *web.Request) *web.Response {
 		capture = actions.CaptureNothing
 	}
 
-	saved, err := actions.SaveBookmarkWith(r, input.URL, input.Changes(), capture)
+	saved, err := actions.SaveBookmarkWith(r, input.URL, input.Values(), input.Tags, capture)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -154,7 +146,7 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	bookmark, err = actions.UpdateBookmark(r, bookmark, input.NewURL(), input.Changes())
+	bookmark, err = actions.UpdateBookmark(r, bookmark, input.Values(), input.Tags)
 	if err != nil {
 		return web.Fail(err)
 	}

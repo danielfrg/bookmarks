@@ -1,8 +1,6 @@
 package archives
 
 import (
-	"context"
-
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
@@ -18,12 +16,15 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	archives, err := NewestFirst(r, &bookmark)
+	archives, err := model.Query[models.Archive]().
+		WhereEq("bookmark_id", bookmark.ID).
+		Scope(models.NewestFirst).
+		Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return web.JSON(archives)
+	return web.JSON(resources.NewArchives(archives))
 }
 
 func Store(r *web.Request) *web.Response {
@@ -60,18 +61,4 @@ func Destroy(r *web.Request) *web.Response {
 	}
 
 	return web.NoContent()
-}
-
-// NewestFirst is a bookmark's archives as the details list them.
-func NewestFirst(ctx context.Context, bookmark *models.Bookmark) ([]resources.Archive, error) {
-	archives, err := model.Query[models.Archive]().
-		WhereEq("bookmark_id", bookmark.ID).
-		OrderByDesc("created_at").
-		OrderByDesc("id").
-		Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return resources.NewArchives(archives), nil
 }

@@ -1,9 +1,11 @@
 package models
 
 import (
+	"context"
 	"time"
 
 	"go.laravel.com/db"
+	"go.laravel.com/model"
 
 	"app/support/query"
 )
@@ -29,6 +31,27 @@ type SavedSearch struct {
 	SortOrder    int64             `json:"sort_order"`
 	CreatedAt    time.Time         `json:"created_at"`
 	UpdatedAt    time.Time         `json:"updated_at"`
+}
+
+// InListOrder orders saved searches as they are listed.
+func InListOrder(q *model.Builder[SavedSearch]) *model.Builder[SavedSearch] {
+	return q.OrderBy("sort_order").OrderBy("id")
+}
+
+// SavedSearchRules is the Expr of the saved search a list is narrowed to, nil when it is not
+// narrowed to one. A saved search that no longer exists is a not-found error.
+func SavedSearchRules(ctx context.Context, id *int64) (query.Expr, error) {
+	if id == nil {
+		return nil, nil
+	}
+
+	saved, err := model.Find[SavedSearch](ctx, *id)
+	if err != nil {
+		return nil, err
+	}
+
+	// It was valid when saved, so a rule that no longer parses is our bug...
+	return saved.Expr()
 }
 
 // Expr is its search AND (any of AnyTags) AND each of AllTags AND NOT each of ExcludedTags AND

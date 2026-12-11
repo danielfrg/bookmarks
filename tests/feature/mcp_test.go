@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
@@ -102,7 +103,8 @@ func mcpBookmark(t *testing.T, client *laraveltest.Client, url, title string, ta
 	saved, err := actions.SaveBookmarkWith(
 		client.Context(),
 		url,
-		actions.BookmarkChanges{Title: &title, Tags: &tags},
+		db.Values{"title": title},
+		tags,
 		actions.CaptureNothing,
 	)
 	if err != nil {
@@ -129,7 +131,7 @@ func mcpWithReaderText(t *testing.T, client *laraveltest.Client, bookmark models
 		t.Fatal(err)
 	}
 
-	client.Attempt(jobs.ExtractReaderText{BookmarkID: bookmark.ID}).AssertSucceeded()
+	client.Attempt(jobs.ExtractReaderText{Bookmark: bookmark}).AssertSucceeded()
 }
 
 const noOrigin = "-"
@@ -223,6 +225,42 @@ func TestWhatIsNotUnderstoodIsAJSONRPCError(t *testing.T) {
 	}
 }
 
+func TestAMessageIsARequestANotificationOrNeither(t *testing.T) {
+	client := tests.New(t)
+
+	for _, message := range []any{
+		mcpObject{"jsonrpc": "2.0", "id": 1},
+		mcpObject{"jsonrpc": "2.0", "id": 1, "method": 5},
+		mcpObject{"jsonrpc": "2.0", "id": 1, "method": nil},
+		"ping",
+	} {
+		answer := client.PostJSON(mcpURL, message).AssertOK().JSON[mcpObject]()
+		if id, sent := answer["id"]; mcpErrorCode(answer) != float64(-32600) || !sent || id != nil {
+			t.Errorf("%v answered %v", message, answer)
+		}
+	}
+
+	client.PostJSON(mcpURL, mcpObject{"jsonrpc": "2.0", "id": nil, "method": "ping"}).AssertAccepted()
+
+	named := client.PostJSON(mcpURL, mcpObject{"jsonrpc": "2.0", "id": "a-1", "method": "ping", "params": nil}).
+		JSON[mcpObject]()
+	if named["id"] != "a-1" || !reflect.DeepEqual(named["result"], mcpObject{}) {
+		t.Errorf("a request with a text id answered %v", named)
+	}
+
+	for _, params := range []any{mcpObject{"name": 5}, mcpObject{"name": nil}, []any{"list_tags"}, nil} {
+		if code := mcpErrorCode(mcpRPC(t, client, "tools/call", params)); code != float64(-32602) {
+			t.Errorf("a call with %v is %v", params, code)
+		}
+	}
+	for _, params := range []any{nil, "2025-03-26", mcpObject{"protocolVersion": 5}} {
+		version := mcpRPC(t, client, "initialize", params)["result"].(mcpObject)["protocolVersion"]
+		if version != "2025-11-25" {
+			t.Errorf("initialize with %v got %v", params, version)
+		}
+	}
+}
+
 func TestTheFourToolsAreListedWithTheirSchemas(t *testing.T) {
 	client := tests.New(t)
 
@@ -299,18 +337,78 @@ func TestSearchRefusesWhatItCannotDo(t *testing.T) {
 	client := tests.New(t)
 
 	for _, arguments := range []mcpObject{{"query": "a", "limit": 51}, {"query": "a", "limit": -1}} {
-		if got := mcpRefusal(t, client, "search_bookmarks", arguments); got != "limit: must be between 1 and 50" {
+		got := mcpRefusal(t, client, "search_bookmarks", arguments)
+		if got != "Invalid arguments: The limit field must be between 0 and 50." {
 			t.Errorf("%v is refused with %q", arguments, got)
 		}
 	}
-	if got := mcpRefusal(t, client, "search_bookmarks", mcpObject{"query": "a", "offset": -1}); got != "offset: must not be negative" {
-		t.Errorf("a negative offset is refused with %q", got)
+	negative := mcpRefusal(t, client, "search_bookmarks", mcpObject{"query": "a", "offset": -1})
+	if negative != "Invalid arguments: The offset field must be at least 0." {
+		t.Errorf("a negative offset is refused with %q", negative)
 	}
 	if got := mcpRefusal(t, client, "search_bookmarks", mcpObject{"query": "(unclosed"}); !strings.HasPrefix(got, "query: ") {
 		t.Errorf("a broken query is refused with %q", got)
 	}
-	if got := mcpRefusal(t, client, "search_bookmarks", mcpObject{"query": 5}); got != "Invalid arguments: invalid type: integer `5`, expected a string" {
-		t.Errorf("a query that is not text is refused with %q", got)
+}
+
+func TestArgumentsOfAnotherTypeAreRefused(t *testing.T) {
+	client := tests.New(t)
+
+	for _, c := range []struct {
+		tool      string
+		arguments any
+		want      string
+	}{
+		{"search_bookmarks", mcpObject{"query": 5}, "The query field must be a string."},
+		{"search_bookmarks", mcpObject{"query": "a", "limit": "2"}, "The limit field must be an integer."},
+		{"search_bookmarks", mcpObject{"query": "a", "offset": 1.5}, "The offset field must be an integer."},
+		{"search_bookmarks", []any{"a"}, "The arguments must be an object."},
+		{"read_bookmark", mcpObject{"id": "1"}, "The id field must be an integer."},
+		{"read_bookmark", mcpObject{"id": 1, "max_chars": true}, "The max_chars field must be an integer."},
+		{"add_bookmark", mcpObject{"url": 5}, "The url field must be a string."},
+		{"add_bookmark", mcpObject{"url": "https://example.com", "tags": "rust"}, "The tags field must be a list."},
+		{"add_bookmark", mcpObject{"url": "https://example.com", "tags": []any{"rust", 5}}, "The tags.1 field must be a string."},
+		{"add_bookmark", mcpObject{"url": "https://example.com", "unread": "yes"}, "The unread field must be true or false."},
+	} {
+		answer := mcpRPC(t, client, "tools/call", mcpObject{"name": c.tool, "arguments": c.arguments})
+		result, _ := answer["result"].(mcpObject)
+		if result["isError"] != true {
+			t.Fatalf("%s with %v answered %v", c.tool, c.arguments, answer)
+		}
+		if got := mcpText(t, result); got != "Invalid arguments: "+c.want {
+			t.Errorf("%s with %v is refused with %q", c.tool, c.arguments, got)
+		}
+	}
+	client.AssertDatabaseCount("bookmarks", 0)
+}
+
+func TestArgumentsAToolDoesNotKnowAreIgnored(t *testing.T) {
+	client := tests.New(t)
+	mcpBookmark(t, client, "https://example.com/a", "A", "rust")
+
+	found := mcpCall(t, client, "search_bookmarks", mcpObject{"query": "#rust", "Limit": "ten", "order": "newest"})
+	if found["total"] != float64(1) {
+		t.Errorf("found %v", found)
+	}
+	// It has no arguments, so it does not look at what it is sent.
+	answer := mcpRPC(t, client, "tools/call", mcpObject{"name": "list_tags", "arguments": []any{}})
+	if result, _ := answer["result"].(mcpObject); result["isError"] != false {
+		t.Errorf("list_tags answered %v", answer)
+	}
+}
+
+func TestArgumentsThatAreLeftOutHaveDefaults(t *testing.T) {
+	client := tests.New(t)
+	for n := 1; n <= 12; n++ {
+		mcpBookmark(t, client, fmt.Sprintf("https://example.com/%d", n), fmt.Sprintf("Page %d", n))
+	}
+
+	// The schema asks for a query; a call without one has always listed everything.
+	for _, arguments := range []mcpObject{{}, {"query": nil, "limit": nil, "offset": nil}, {"query": "", "limit": 0}} {
+		all := mcpCall(t, client, "search_bookmarks", arguments)
+		if all["total"] != float64(12) || len(all["results"].([]any)) != 10 || all["next_offset"] != float64(10) {
+			t.Errorf("%v finds %v", arguments, all)
+		}
 	}
 }
 
@@ -369,11 +467,16 @@ func TestABookmarkWithoutTextIsReadWithoutIt(t *testing.T) {
 		t.Errorf("a missing bookmark is refused with %q", got)
 	}
 	tooLong := mcpRefusal(t, client, "read_bookmark", mcpObject{"id": saved.ID, "max_chars": 30001})
-	if tooLong != "max_chars: must be between 1 and 30000" {
+	if tooLong != "Invalid arguments: The max_chars field must be between 0 and 30000." {
 		t.Errorf("a page that is too long is refused with %q", tooLong)
 	}
-	if got := mcpRefusal(t, client, "read_bookmark", mcpObject{}); got != "Invalid arguments: missing field `id`" {
-		t.Errorf("no id is refused with %q", got)
+	for _, arguments := range []mcpObject{{}, {"id": nil}} {
+		if got := mcpRefusal(t, client, "read_bookmark", arguments); got != "Invalid arguments: The id field is required." {
+			t.Errorf("%v is refused with %q", arguments, got)
+		}
+	}
+	if got := mcpRefusal(t, client, "read_bookmark", mcpObject{"id": 0}); got != "Bookmark not found" {
+		t.Errorf("an id no bookmark has is refused with %q", got)
 	}
 }
 
@@ -472,10 +575,20 @@ func TestAddingASavedLinkOnlyAddsTags(t *testing.T) {
 func TestAddingWhatIsNotALinkIsRefused(t *testing.T) {
 	client := tests.New(t)
 
-	for _, url := range []string{"", "example.com", "javascript:alert(1)", "ftp://example.com/file"} {
-		if got := mcpRefusal(t, client, "add_bookmark", mcpObject{"url": url}); got != "url: must be an http or https URL" {
+	for _, url := range []string{"example.com", "javascript:alert(1)", "ftp://example.com/file"} {
+		got := mcpRefusal(t, client, "add_bookmark", mcpObject{"url": url})
+		if got != "Invalid arguments: The url field must be an http or https URL." {
 			t.Errorf("%q is refused with %q", url, got)
 		}
+	}
+	for _, arguments := range []mcpObject{{}, {"url": ""}, {"url": nil}, {"title": "No link"}} {
+		if got := mcpRefusal(t, client, "add_bookmark", arguments); got != "Invalid arguments: The url field is required." {
+			t.Errorf("%v is refused with %q", arguments, got)
+		}
+	}
+	tooLong := "https://example.com/" + strings.Repeat("a", 2048)
+	if got := mcpRefusal(t, client, "add_bookmark", mcpObject{"url": tooLong}); !strings.Contains(got, "url") {
+		t.Errorf("a URL that is too long is refused with %q", got)
 	}
 	client.AssertDatabaseCount("bookmarks", 0)
 }

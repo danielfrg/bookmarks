@@ -3,46 +3,50 @@
 package autotags
 
 import (
+	"net/url"
+	"slices"
 	"strings"
 	"unicode"
 
 	"golang.org/x/net/idna"
 )
 
-// Tags returns the tags of every rule whose pattern matches url, as written (not normalized).
+// Tags returns the tags of every rule whose pattern matches rawURL, as written (not normalized).
 //
 // A pattern's host matches itself and its subdomains, its path and fragment are prefixes, and
 // each of its query parameters must be in the URL (a parameter without a value matches any
-// value). Nothing is case-sensitive.
-func Tags(rules, url string) []string {
+// value). Nothing is case-sensitive, and a pattern's scheme is ignored.
+func Tags(rules, rawURL string) []string {
 	tags := []string{}
 
-	_, address, found := strings.Cut(strings.ToLower(url), "://")
-	if !found {
+	target, err := url.Parse(strings.ToLower(rawURL))
+	if err != nil || target.Scheme == "" || target.Hostname() == "" {
 		return tags
 	}
-	target := partsOf(address)
-	if target.host == "" {
-		return tags
-	}
+	host, have := asciiHost(target), target.Query()
 
 	for line := range strings.SplitSeq(strings.ToLower(rules), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "#") {
-			continue
-		}
 		words := strings.Fields(withoutComment(line))
 		if len(words) < 2 {
 			continue
 		}
-
-		pattern := words[0]
-		if rest, ok := strings.CutPrefix(pattern, "https://"); ok {
-			pattern = rest
-		} else if rest, ok := strings.CutPrefix(pattern, "http://"); ok {
-			pattern = rest
+		if !strings.Contains(words[0], "://") {
+			words[0] = "//" + words[0]
 		}
-		if partsOf(pattern).matches(target) {
+		pattern, err := url.Parse(words[0])
+		if err != nil || pattern.Hostname() == "" {
+			continue
+		}
+		// Not pattern.Query(): a parameter that cannot be read must not widen the rule.
+		want, err := url.ParseQuery(pattern.RawQuery)
+		if err != nil {
+			continue
+		}
+
+		if isHostOrSubdomain(host, asciiHost(pattern)) &&
+			strings.HasPrefix(target.Path, pattern.Path) &&
+			strings.HasPrefix(target.Fragment, pattern.Fragment) &&
+			hasParameters(have, want) {
 			tags = append(tags, words[1:]...)
 		}
 	}
@@ -50,9 +54,10 @@ func Tags(rules, url string) []string {
 	return tags
 }
 
-// A comment starts at a "#" that follows whitespace, so "example.com/#section" stays a pattern.
+// A comment starts at a "#" that begins the line or follows whitespace, so
+// "example.com/#section" stays a pattern.
 func withoutComment(line string) string {
-	afterSpace := false
+	afterSpace := true
 	for index, c := range line {
 		if c == '#' && afterSpace {
 			return line[:index]
@@ -63,132 +68,33 @@ func withoutComment(line string) string {
 	return line
 }
 
-type parts struct {
-	host     string
-	path     string
-	query    string
-	fragment string
+// asciiHost is the host in its ASCII form, so "bücher.example" and its punycode spelling are
+// the same host.
+func asciiHost(u *url.URL) string {
+	host := u.Hostname()
+	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+		return ascii
+	}
+
+	return host
 }
 
-// partsOf splits an address that has no scheme: host[:port][/path][?query][#fragment].
-func partsOf(rest string) parts {
-	rest, fragment, _ := strings.Cut(rest, "#")
-	rest, query, _ := strings.Cut(rest, "?")
-	authority, path := rest, ""
-	if slash := strings.Index(rest, "/"); slash >= 0 {
-		authority, path = rest[:slash], rest[slash:]
-	}
-
-	return parts{host: host(authority), path: path, query: query, fragment: fragment}
+func isHostOrSubdomain(host, of string) bool {
+	return host == of || strings.HasSuffix(host, "."+of)
 }
 
-func (p parts) matches(url parts) bool {
-	if p.host == "" || (url.host != p.host && !strings.HasSuffix(url.host, "."+p.host)) {
-		return false
-	}
-	if !strings.HasPrefix(url.path, p.path) || !strings.HasPrefix(url.fragment, p.fragment) {
-		return false
-	}
-
-	have := parameters(url.query)
-	for _, want := range parameters(p.query) {
-		if !hasParameter(have, want) {
-			return false
+func hasParameters(have, want url.Values) bool {
+	for name, values := range want {
+		for _, value := range values {
+			found := slices.Contains(have[name], value)
+			if value == "" {
+				found = have.Has(name)
+			}
+			if !found {
+				return false
+			}
 		}
 	}
 
 	return true
-}
-
-func hasParameter(have []parameter, want parameter) bool {
-	for _, candidate := range have {
-		if candidate.name == want.name && (want.value == "" || candidate.value == want.value) {
-			return true
-		}
-	}
-
-	return false
-}
-
-var hostProfile = idna.New(
-	idna.MapForLookup(),
-	idna.Transitional(false),
-	idna.BidiRule(),
-	idna.CheckJoiners(true),
-	idna.CheckHyphens(false),
-	idna.StrictDomainName(false),
-	idna.VerifyDNSLength(false),
-)
-
-// host is the host without user info and port, in its ASCII form so "bücher.example" and its
-// punycode spelling are the same host.
-func host(authority string) string {
-	host := authority
-	if at := strings.LastIndex(host, "@"); at >= 0 {
-		host = host[at+1:]
-	}
-	if colon := strings.LastIndex(host, ":"); colon >= 0 && strings.Trim(host[colon+1:], "0123456789") == "" {
-		host = host[:colon]
-	}
-
-	ascii, err := hostProfile.ToASCII(host)
-	if err != nil {
-		return host
-	}
-
-	return ascii
-}
-
-type parameter struct {
-	name, value string
-}
-
-// parameters reads a query string leniently: a bad percent escape stays as written.
-func parameters(query string) []parameter {
-	var all []parameter
-	for piece := range strings.SplitSeq(query, "&") {
-		if piece == "" {
-			continue
-		}
-		name, value, _ := strings.Cut(piece, "=")
-		all = append(all, parameter{decode(name), decode(value)})
-	}
-
-	return all
-}
-
-func decode(encoded string) string {
-	spaced := strings.ReplaceAll(encoded, "+", " ")
-	if !strings.Contains(spaced, "%") {
-		return spaced
-	}
-
-	decoded := make([]byte, 0, len(spaced))
-	for index := 0; index < len(spaced); {
-		if spaced[index] == '%' && index+2 < len(spaced) {
-			high, low := hexDigit(spaced[index+1]), hexDigit(spaced[index+2])
-			if high >= 0 && low >= 0 {
-				decoded = append(decoded, byte(high<<4|low))
-				index += 3
-				continue
-			}
-		}
-		decoded = append(decoded, spaced[index])
-		index++
-	}
-
-	return string([]rune(string(decoded)))
-}
-
-func hexDigit(c byte) int {
-	switch {
-	case c >= '0' && c <= '9':
-		return int(c - '0')
-	case c >= 'a' && c <= 'f':
-		return int(c-'a') + 10
-	case c >= 'A' && c <= 'F':
-		return int(c-'A') + 10
-	default:
-		return -1
-	}
 }

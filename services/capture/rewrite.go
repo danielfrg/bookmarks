@@ -1,187 +1,153 @@
 package capture
 
 import (
-	"fmt"
-	"io"
 	"iter"
 	"net/url"
 	"slices"
 	"strings"
 
 	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
-// startTags yields the start tags of source, in document order.
-func startTags(source string) iter.Seq[html.Token] {
-	return func(yield func(html.Token) bool) {
-		tokenizer := html.NewTokenizer(strings.NewReader(source))
-		for {
-			switch tokenizer.Next() {
-			case html.ErrorToken:
+// elements yields the elements of the page, in document order.
+func elements(doc *html.Node) iter.Seq[*html.Node] {
+	return func(yield func(*html.Node) bool) {
+		for node := range doc.Descendants() {
+			if node.Type == html.ElementNode && !yield(node) {
 				return
-			case html.StartTagToken, html.SelfClosingTagToken:
-				if !yield(tokenizer.Token()) {
-					return
-				}
 			}
 		}
 	}
 }
 
-// rewrite returns the page with scripts and event handlers removed, references made absolute,
-// and the fetched stylesheets and images inlined. header goes first in the <head>. What is not
-// changed is copied as it was written.
-func rewrite(source string, base *url.URL, found resources, header string) (string, error) {
-	var out strings.Builder
-	out.Grow(len(source))
-
-	tokenizer := html.NewTokenizer(strings.NewReader(source))
-	for {
-		kind := tokenizer.Next()
-		if kind == html.ErrorToken {
-			break
-		}
-		raw := string(tokenizer.Raw())
-		if kind != html.StartTagToken && kind != html.SelfClosingTagToken {
-			out.WriteString(raw)
+// rewrite removes scripts and event handlers from the page, makes its references absolute, and
+// inlines the fetched stylesheets and images.
+func rewrite(doc *html.Node, base *url.URL, found resources) {
+	for _, node := range slices.Collect(elements(doc)) {
+		if isDropped(node) {
+			node.Parent.RemoveChild(node)
 			continue
 		}
+		node.Attr = slices.DeleteFunc(node.Attr, func(attribute html.Attribute) bool {
+			return len(attribute.Key) > 2 && strings.HasPrefix(attribute.Key, "on")
+		})
 
-		tag := tokenizer.Token()
-		switch {
-		case tag.Data == "script", tag.Data == "noscript", tag.Data == "iframe":
-			skipElement(tokenizer, tag.Data)
-		case tag.Data == "base", tag.Data == "meta" && declaresCharset(tag.Attr):
-		default:
-			out.WriteString(element(tag, raw, base, found))
-			if tag.Data == "head" {
-				out.WriteString(header)
+		switch node.Data {
+		case "link":
+			rel, _ := attribute(node, "rel")
+			href, _ := attribute(node, "href")
+			resolved, _ := absolute(base, href)
+			if css, fetched := found.stylesheets[resolved]; fetched && isStylesheet(rel) {
+				inlineStylesheet(node, css)
+				continue
 			}
-		}
-	}
-	if err := tokenizer.Err(); err != io.EOF {
-		return "", fmt.Errorf("the page could not be rewritten: %w", err)
-	}
-
-	return out.String(), nil
-}
-
-// skipElement drops what follows the start tag of name, up to and including its end tag.
-func skipElement(tokenizer *html.Tokenizer, name string) {
-	for {
-		switch tokenizer.Next() {
-		case html.ErrorToken:
-			return
-		case html.EndTagToken:
-			if closed, _ := tokenizer.TagName(); string(closed) == name {
-				return
-			}
-		}
-	}
-}
-
-func declaresCharset(attributes []html.Attribute) bool {
-	if _, found := attribute(attributes, "charset"); found {
-		return true
-	}
-	equiv, _ := attribute(attributes, "http-equiv")
-
-	return strings.EqualFold(equiv, "content-type")
-}
-
-// element returns the start tag as it is kept: raw when nothing about it changes.
-func element(tag html.Token, raw string, base *url.URL, found resources) string {
-	kept := len(tag.Attr)
-	tag.Attr = slices.DeleteFunc(slices.Clone(tag.Attr), func(attribute html.Attribute) bool {
-		return len(attribute.Key) > 2 && strings.HasPrefix(attribute.Key, "on")
-	})
-	changed := len(tag.Attr) != kept
-
-	switch tag.Data {
-	case "link":
-		rel, _ := attribute(tag.Attr, "rel")
-		rel = strings.ToLower(rel)
-		if slices.ContainsFunc(strings.Fields(rel), func(token string) bool {
-			return token == "preload" || token == "modulepreload" || token == "prefetch"
-		}) {
-			return ""
-		}
-		href, _ := attribute(tag.Attr, "href")
-		if resolved, ok := absolute(base, href); ok && isStylesheet(rel) {
-			if css, fetched := found.stylesheets[resolved]; fetched {
-				return style(tag.Attr, css)
-			}
-		}
-	case "img":
-		src, _ := attribute(tag.Attr, "src")
-		if resolved, ok := absolute(base, src); ok {
+		case "img":
+			src, _ := attribute(node, "src")
+			resolved, _ := absolute(base, src)
 			if data, fetched := found.images[resolved]; fetched {
-				tag.Attr = setAttribute(tag.Attr, "src", data)
-				tag.Attr = removeAttribute(tag.Attr, "srcset")
-
-				return tag.String()
+				setAttribute(node, "src", data)
+				removeAttribute(node, "srcset")
+				continue
 			}
 		}
+		absolutize(node, base)
 	}
+}
 
+func isDropped(node *html.Node) bool {
+	switch node.Data {
+	case "script", "noscript", "iframe", "base":
+		return true
+	case "meta":
+		_, charset := attribute(node, "charset")
+		equiv, _ := attribute(node, "http-equiv")
+
+		return charset || strings.EqualFold(equiv, "content-type")
+	case "link":
+		rel, _ := attribute(node, "rel")
+
+		return slices.ContainsFunc(strings.Fields(strings.ToLower(rel)), func(token string) bool {
+			return token == "preload" || token == "modulepreload" || token == "prefetch"
+		})
+	default:
+		return false
+	}
+}
+
+// inlineStylesheet turns a <link> into a <style> with the stylesheet's text.
+func inlineStylesheet(link *html.Node, css string) {
+	media, found := attribute(link, "media")
+	link.Data, link.DataAtom, link.Attr = "style", atom.Style, nil
+	if found {
+		setAttribute(link, "media", media)
+	}
+	// The text of a <style> is written as it is, so it must not close the element.
+	link.AppendChild(&html.Node{Type: html.TextNode, Data: strings.ReplaceAll(css, "</style", `<\/style`)})
+}
+
+func absolutize(node *html.Node, base *url.URL) {
 	for _, name := range []string{"href", "src"} {
-		value, present := attribute(tag.Attr, name)
+		value, present := attribute(node, name)
 		if !present {
 			continue
 		}
 		trimmed := strings.TrimSpace(value)
 		if strings.HasPrefix(strings.ToLower(trimmed), "javascript:") {
-			tag.Attr, changed = removeAttribute(tag.Attr, name), true
+			removeAttribute(node, name)
 			continue
 		}
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "data:") {
 			continue
 		}
-		if resolved, ok := absolute(base, trimmed); ok && resolved != value {
-			tag.Attr, changed = setAttribute(tag.Attr, name, resolved), true
+		if resolved, ok := absolute(base, trimmed); ok {
+			setAttribute(node, name, resolved)
 		}
 	}
-
-	if !changed {
-		return raw
-	}
-
-	return tag.String()
 }
 
-func style(attributes []html.Attribute, css string) string {
-	media := ""
-	if value, found := attribute(attributes, "media"); found {
-		media = ` media="` + html.EscapeString(value) + `"`
-	}
-
-	return "<style" + media + ">" + strings.ReplaceAll(css, "</style", `<\/style`) + "</style>"
-}
-
-func attribute(attributes []html.Attribute, name string) (string, bool) {
-	for _, attribute := range attributes {
-		if attribute.Key == name {
-			return attribute.Val, true
+// prepend puts <meta charset="utf-8"> and a comment first in the page's <head>, which the
+// parser makes sure exists.
+func prepend(doc *html.Node, comment string) {
+	for node := range elements(doc) {
+		if node.Data != "head" {
+			continue
 		}
+		charset := &html.Node{Type: html.ElementNode, Data: "meta", DataAtom: atom.Meta}
+		setAttribute(charset, "charset", "utf-8")
+		node.InsertBefore(&html.Node{Type: html.CommentNode, Data: comment}, node.FirstChild)
+		node.InsertBefore(charset, node.FirstChild)
+
+		return
+	}
+}
+
+// Attributes with a namespace (xlink:href in an inline SVG) are not the ones the rules are about.
+func attributeIndex(node *html.Node, name string) int {
+	return slices.IndexFunc(node.Attr, func(attribute html.Attribute) bool {
+		return attribute.Namespace == "" && attribute.Key == name
+	})
+}
+
+func attribute(node *html.Node, name string) (string, bool) {
+	if i := attributeIndex(node, name); i >= 0 {
+		return node.Attr[i].Val, true
 	}
 
 	return "", false
 }
 
-func setAttribute(attributes []html.Attribute, name, value string) []html.Attribute {
-	for i := range attributes {
-		if attributes[i].Key == name {
-			attributes[i].Val = value
+func setAttribute(node *html.Node, name, value string) {
+	if i := attributeIndex(node, name); i >= 0 {
+		node.Attr[i].Val = value
 
-			return attributes
-		}
+		return
 	}
-
-	return append(attributes, html.Attribute{Key: name, Val: value})
+	node.Attr = append(node.Attr, html.Attribute{Key: name, Val: value})
 }
 
-func removeAttribute(attributes []html.Attribute, name string) []html.Attribute {
-	return slices.DeleteFunc(attributes, func(attribute html.Attribute) bool {
-		return attribute.Key == name
+func removeAttribute(node *html.Node, name string) {
+	node.Attr = slices.DeleteFunc(node.Attr, func(attribute html.Attribute) bool {
+		return attribute.Namespace == "" && attribute.Key == name
 	})
 }

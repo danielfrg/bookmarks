@@ -56,19 +56,12 @@ func TestOnlyGloballyRoutableAddressesArePublic(t *testing.T) {
 	}
 }
 
-func TestAddressesWrittenAsNumbersAreRead(t *testing.T) {
+func TestAnAddressWrittenInTheURLIsChecked(t *testing.T) {
 	private := []string{
-		"http://2130706433/",
-		"http://0x7f000001/",
-		"http://0x7f.1/",
-		"http://127.1/",
-		"http://0177.0.0.1/",
-		"http://10.0.258/",
-		"http://127.0.0.1./",
-		"http://1.2.3.4.5/",
-		"http://256.1.1.1/",
-		"http://99999999999999999999/",
-		"http://0x/",
+		"http://127.0.0.1/",
+		"http://[::1]/",
+		"http://[::ffff:10.0.0.1]/",
+		"http://localhost/",
 		"http:///path",
 	}
 	for _, raw := range private {
@@ -78,9 +71,7 @@ func TestAddressesWrittenAsNumbersAreRead(t *testing.T) {
 	}
 
 	public := []string{
-		"http://134744072/",
 		"http://8.8.8.8/",
-		"http://0x8.8.2056/",
 		"http://example.com/",
 		"http://1.example.com/",
 		"http://example.com./",
@@ -88,6 +79,29 @@ func TestAddressesWrittenAsNumbersAreRead(t *testing.T) {
 	for _, raw := range public {
 		if !hostIsPublic(parse(t, raw)) {
 			t.Errorf("%s must be public", raw)
+		}
+	}
+}
+
+// Some resolvers read these as 127.0.0.1 and others as names that do not exist. Either way the
+// check made when connecting is the one that keeps them out.
+func TestALoopbackAddressWrittenAsNumbersIsNotConnectedTo(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+
+	for _, host := range []string{"2130706433", "0x7f000001", "0x7f.1", "127.1", "017700000001"} {
+		connection, err := transport(false).DialContext(t.Context(), "tcp", net.JoinHostPort(host, port))
+		if err == nil {
+			connection.Close()
+			t.Errorf("%s was connected to", host)
+			continue
+		}
+		if _, unresolved := errors.AsType[*net.DNSError](err); !unresolved && !errors.Is(err, ErrBlockedAddress) {
+			t.Errorf("%s: %v", host, err)
 		}
 	}
 }

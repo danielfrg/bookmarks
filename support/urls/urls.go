@@ -2,266 +2,162 @@
 package urls
 
 import (
-	"fmt"
+	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
-// MaxLength is the longest accepted URL, in bytes.
+// MaxLength is the longest accepted URL, in characters.
 const MaxLength = 2048
 
 // IsValid reports whether a bookmark can have this URL: http or https, with a host, and not
-// over-long.
+// over-long. Only the authority is parsed, so a path or query that browsers accept and net/url
+// refuses ("/100%") does not make a page impossible to bookmark.
 func IsValid(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
-
-	return len(trimmed) <= MaxLength && isWebURL(trimmed)
-}
-
-// Normalize normalizes a URL for duplicate detection: lower-case scheme and host, keep userinfo
-// and an explicit port, strip trailing slashes from the path, sort query pairs by (key, value) and
-// re-encode them, keep the fragment. Input that cannot be parsed is returned trimmed.
-//
-// The rules mirror Python's urllib.parse, which is what existing bookmarks were de-duplicated with.
-func Normalize(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return ""
-	}
-
-	parts := split(trimmed)
-
-	netloc := strings.ToLower(parts.hostname)
-	if parts.port != "" {
-		port, err := strconv.ParseInt(parts.port, 10, 64)
-		switch {
-		case err != nil || port < 0 || port > 65535:
-			return trimmed
-		case port != 0:
-			netloc += fmt.Sprintf(":%d", port)
-		}
-	}
-	if auth := authority(parts.userinfo); auth != "" {
-		netloc = auth + "@" + netloc
-	}
-
-	out := strings.TrimRight(parts.path, "/")
-	if parts.params != "" {
-		out += ";" + parts.params
-	}
-	schemeUsesNetloc := parts.scheme != "" && slices.Contains(usesNetloc, parts.scheme)
-	if netloc != "" || (schemeUsesNetloc && !strings.HasPrefix(out, "//")) {
-		if out != "" && !strings.HasPrefix(out, "/") {
-			out = "/" + out
-		}
-		out = "//" + netloc + out
-	}
-	if parts.scheme != "" {
-		out = parts.scheme + ":" + out
-	}
-	if query := sortedQuery(parts.query); query != "" {
-		out += "?" + query
-	}
-	if parts.fragment != "" {
-		out += "#" + parts.fragment
-	}
-
-	return out
-}
-
-// Schemes for which Python's urlunparse always emits "//", even with an empty netloc.
-var usesNetloc = []string{
-	"ftp", "http", "gopher", "nntp", "telnet", "imap", "wais", "file", "mms", "https", "shttp", "snews", "prospero",
-	"rtsp", "rtspu", "rsync", "svn", "svn+ssh", "sftp", "nfs", "git", "git+ssh", "ws", "wss",
-}
-
-// parts are the raw (not percent-decoded) components of a URL, as Python's urlparse splits them.
-type parts struct {
-	scheme   string
-	userinfo string
-	hostname string
-	port     string
-	path     string
-	params   string
-	query    string
-	fragment string
-}
-
-func split(url string) parts {
-	var parts parts
-	rest := removeTabsAndNewlines(url)
-
-	if colon := strings.Index(rest, ":"); colon > 0 && isScheme(rest[:colon]) {
-		parts.scheme = strings.ToLower(rest[:colon])
-		rest = rest[colon+1:]
-	}
-
-	netloc := ""
-	if afterSlashes, ok := strings.CutPrefix(rest, "//"); ok {
-		end := strings.IndexAny(afterSlashes, "/?#")
-		if end < 0 {
-			end = len(afterSlashes)
-		}
-		netloc, rest = afterSlashes[:end], afterSlashes[end:]
-	}
-
-	rest, parts.fragment, _ = strings.Cut(rest, "#")
-	rest, parts.query, _ = strings.Cut(rest, "?")
-	lastSegment := strings.LastIndex(rest, "/") + 1
-	if semicolon := strings.Index(rest[lastSegment:], ";"); semicolon >= 0 {
-		parts.params = rest[lastSegment+semicolon+1:]
-		rest = rest[:lastSegment+semicolon]
-	}
-	parts.path = rest
-
-	host := netloc
-	if at := strings.LastIndex(netloc, "@"); at >= 0 {
-		parts.userinfo = netloc[:at]
-		host = netloc[at+1:]
-	}
-	if strings.HasPrefix(host, "[") {
-		if bracket := strings.Index(host, "]"); bracket >= 0 {
-			parts.hostname = host[:bracket+1]
-			parts.port, _ = strings.CutPrefix(host[bracket+1:], ":")
-
-			return parts
-		}
-	}
-	if colon := strings.LastIndex(host, ":"); colon >= 0 {
-		parts.port = host[colon+1:]
-		host = host[:colon]
-	}
-	parts.hostname = host
-
-	return parts
-}
-
-func removeTabsAndNewlines(text string) string {
-	return strings.NewReplacer("\t", "", "\r", "", "\n", "").Replace(text)
-}
-
-func isScheme(candidate string) bool {
-	if candidate == "" {
+	if utf8.RuneCountInString(trimmed) > MaxLength || strings.ContainsFunc(trimmed, isSpaceOrControl) {
 		return false
 	}
-	for index, c := range []byte(candidate) {
-		if isASCIILetter(c) {
-			continue
-		}
-		if index == 0 || !(isASCIIDigit(c) || c == '+' || c == '-' || c == '.') {
-			return false
-		}
+	scheme, rest, found := strings.Cut(trimmed, "://")
+	if !found || !(strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")) {
+		return false
+	}
+
+	parsed, err := url.Parse("//" + authority(rest))
+	if err != nil || parsed.Hostname() == "" {
+		return false
+	}
+	if _, err := strconv.ParseUint(parsed.Port(), 10, 16); err != nil && parsed.Port() != "" {
+		return false
+	}
+
+	return isHost(parsed.Hostname(), strings.HasPrefix(parsed.Host, "["))
+}
+
+func isSpaceOrControl(c rune) bool {
+	return unicode.IsSpace(c) || unicode.IsControl(c)
+}
+
+// authority is the "user:password@host:port" at the start of what follows "//".
+func authority(afterSlashes string) string {
+	end := strings.IndexAny(afterSlashes, "/?#")
+	if end < 0 {
+		return afterSlashes
+	}
+
+	return afterSlashes[:end]
+}
+
+// isHost refuses what can only be a mistyped address: brackets around something that is not
+// IPv6, and a name ending in a number that is not IPv4.
+func isHost(host string, bracketed bool) bool {
+	address, err := netip.ParseAddr(host)
+	if bracketed {
+		return err == nil && address.Is6() && address.Zone() == ""
+	}
+	labels := strings.Split(strings.TrimSuffix(host, "."), ".")
+	if last := labels[len(labels)-1]; last != "" && strings.Trim(last, "0123456789") == "" {
+		return err == nil && address.Is4()
 	}
 
 	return true
 }
 
-func authority(userinfo string) string {
-	user, password, _ := strings.Cut(userinfo, ":")
-	if user == "" {
-		return ""
-	}
-	if password == "" {
-		return user
+// Normalize normalizes a URL for duplicate detection: lower-case scheme and host, keep userinfo
+// and an explicit port, strip trailing slashes from the path, sort query pairs by (key, value) and
+// re-encode them, keep the fragment. Input that is not a URL with a host is returned trimmed.
+//
+// Existing bookmarks are stored under the result, so it must not change for a URL a bookmark
+// can have.
+func Normalize(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Host == "" {
+		return trimmed
 	}
 
-	return user + ":" + password
+	host := strings.TrimSuffix(strings.ToLower(parsed.Host), ":"+parsed.Port())
+	if port := parsed.Port(); port != "" {
+		number, err := strconv.ParseUint(port, 10, 16)
+		if err != nil {
+			return trimmed
+		}
+		if number != 0 {
+			host += ":" + strconv.FormatUint(number, 10)
+		}
+	}
+	// net/url re-encodes userinfo; here it stays as written.
+	_, afterSlashes, _ := strings.Cut(trimmed, "//")
+	if userinfo, _, found := cutLast(authority(afterSlashes), "@"); found {
+		user, password, _ := strings.Cut(userinfo, ":")
+		if user != "" && password != "" {
+			user += ":" + password
+		}
+		if user != "" {
+			host = user + "@" + host
+		}
+	}
+
+	out := parsed.Scheme + "://" + host + withoutTrailingSlashes(asWritten(parsed.RawPath, parsed.EscapedPath()))
+	if query := sortedQuery(parsed.RawQuery); query != "" {
+		out += "?" + query
+	}
+	if fragment := asWritten(parsed.RawFragment, parsed.EscapedFragment()); fragment != "" {
+		out += "#" + fragment
+	}
+
+	return out
 }
 
+func cutLast(text, separator string) (before, after string, found bool) {
+	index := strings.LastIndex(text, separator)
+	if index < 0 {
+		return text, "", false
+	}
+
+	return text[:index], text[index+len(separator):], true
+}
+
+// asWritten is a path or fragment as it was in the URL, not re-encoded: net/url keeps the
+// original spelling only when it differs from its own encoding.
+func asWritten(raw, escaped string) string {
+	if raw != "" {
+		return raw
+	}
+
+	return escaped
+}
+
+// withoutTrailingSlashes leaves the parameters of the last segment (";...") in place: they are
+// not part of the path, so "/a/;p=1" is "/a;p=1".
+func withoutTrailingSlashes(path string) string {
+	params := ""
+	lastSegment := strings.LastIndex(path, "/") + 1
+	if semicolon := strings.Index(path[lastSegment:], ";"); semicolon >= 0 {
+		path, params = path[:lastSegment+semicolon], path[lastSegment+semicolon:]
+	}
+	path = strings.TrimRight(path, "/")
+	if path == "" && params != "" {
+		path = "/"
+	}
+
+	return path + params
+}
+
+// sortedQuery is left as written when it has an escape that cannot be decoded.
 func sortedQuery(query string) string {
-	var pairs [][2]string
-	for piece := range strings.SplitSeq(query, "&") {
-		if piece == "" {
-			continue
-		}
-		key, value, _ := strings.Cut(piece, "=")
-		pairs = append(pairs, [2]string{unquotePlus(key), unquotePlus(value)})
+	// Only "&" separates pairs here; net/url refuses a ";" that is not escaped.
+	values, err := url.ParseQuery(strings.ReplaceAll(query, ";", "%3B"))
+	if err != nil {
+		return query
 	}
-	slices.SortFunc(pairs, func(a, b [2]string) int {
-		if byKey := strings.Compare(a[0], b[0]); byKey != 0 {
-			return byKey
-		}
-
-		return strings.Compare(a[1], b[1])
-	})
-
-	encoded := make([]string, len(pairs))
-	for index, pair := range pairs {
-		encoded[index] = quote(pair[0]) + "=" + quote(pair[1])
+	for _, sameKey := range values {
+		slices.Sort(sameKey)
 	}
 
-	return strings.Join(encoded, "&")
-}
-
-// unquotePlus mirrors urllib.parse.unquote_plus: "+" is a space, "%XX" is a byte, invalid UTF-8
-// becomes U+FFFD.
-func unquotePlus(encoded string) string {
-	spaced := strings.ReplaceAll(encoded, "+", " ")
-	if !strings.Contains(spaced, "%") {
-		return spaced
-	}
-
-	decoded := make([]byte, 0, len(spaced))
-	for index := 0; index < len(spaced); {
-		if spaced[index] == '%' && index+2 < len(spaced) {
-			if b, ok := hexByte(spaced[index+1], spaced[index+2]); ok {
-				decoded = append(decoded, b)
-				index += 3
-				continue
-			}
-		}
-		decoded = append(decoded, spaced[index])
-		index++
-	}
-
-	return strings.ToValidUTF8(string(decoded), "�")
-}
-
-func hexByte(high, low byte) (byte, bool) {
-	h, ok := hexDigit(high)
-	if !ok {
-		return 0, false
-	}
-	l, ok := hexDigit(low)
-	if !ok {
-		return 0, false
-	}
-
-	return h<<4 | l, true
-}
-
-func hexDigit(c byte) (byte, bool) {
-	switch {
-	case isASCIIDigit(c):
-		return c - '0', true
-	case c >= 'a' && c <= 'f':
-		return c - 'a' + 10, true
-	case c >= 'A' && c <= 'F':
-		return c - 'A' + 10, true
-	default:
-		return 0, false
-	}
-}
-
-// quote mirrors urllib.parse.quote(s, safe="").
-func quote(text string) string {
-	var quoted strings.Builder
-	for _, b := range []byte(text) {
-		if isASCIILetter(b) || isASCIIDigit(b) || b == '_' || b == '.' || b == '-' || b == '~' {
-			quoted.WriteByte(b)
-		} else {
-			fmt.Fprintf(&quoted, "%%%02X", b)
-		}
-	}
-
-	return quoted.String()
-}
-
-func isASCIILetter(c byte) bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-}
-
-func isASCIIDigit(c byte) bool {
-	return c >= '0' && c <= '9'
+	return strings.ReplaceAll(values.Encode(), "+", "%20")
 }

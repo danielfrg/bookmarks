@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"go.laravel.com/db"
-	"go.laravel.com/model"
 	"go.laravel.com/queue"
 
 	"app/models"
@@ -22,7 +21,7 @@ import (
 // FetchMetadata fills an empty title and description from the page, then downloads its favicon
 // and preview image. A background job is not an edit: the bookmark's modified time is left alone.
 type FetchMetadata struct {
-	BookmarkID int64 `json:"bookmark_id"`
+	Bookmark models.Bookmark `json:"bookmark" queue:"model"`
 }
 
 func (FetchMetadata) JobOptions() queue.Options {
@@ -33,14 +32,7 @@ func (FetchMetadata) JobOptions() queue.Options {
 }
 
 func (j FetchMetadata) Handle(ctx context.Context) error {
-	// Deleted since it was queued: nothing to do.
-	bookmark, err := model.Find[models.Bookmark](ctx, j.BookmarkID)
-	if db.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
+	bookmark := j.Bookmark
 
 	fetcher := services.From(ctx).Fetcher
 	page, err := metadata.Fetch(ctx, fetcher, bookmark.URL)

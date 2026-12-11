@@ -94,45 +94,52 @@ func Handle(ctx context.Context, body []byte) (response jsontext.Value, answered
 	return encoded, true
 }
 
+// message is a JSON-RPC request, or a notification when it has no id.
+type message struct {
+	Method *string        `json:"method"`
+	ID     jsontext.Value `json:"id"`
+	Params jsontext.Value `json:"params"`
+}
+
 func handle(ctx context.Context, body []byte) (answer, bool) {
-	var parsed jsontext.Value
-	if err := json.Unmarshal(body, &parsed, jsontext.AllowDuplicateNames(true)); err != nil {
+	if !jsontext.Value(body).IsValid(jsontext.AllowDuplicateNames(true)) {
 		return fail(null, parseError, "The body is not JSON."), true
 	}
-
-	message := members(parsed)
-	method, ok := text(message["method"])
-	if !ok {
+	var message message
+	err := json.Unmarshal(body, &message, jsontext.AllowDuplicateNames(true))
+	if err != nil || message.Method == nil {
 		return fail(null, invalidRequest, "A single JSON-RPC request is expected."), true
 	}
 	// A message without an id is a notification...
-	id := message["id"]
+	id := message.ID
 	if len(id) == 0 || id.Kind() == 'n' {
 		return answer{}, false
 	}
-	if err := id.Compact(); err != nil {
-		return fail(null, invalidRequest, "A single JSON-RPC request is expected."), true
-	}
-	params := message["params"]
 
-	switch method {
+	switch *message.Method {
 	case "initialize":
-		return result(id, initialize(params)), true
+		return result(id, initialize(message.Params)), true
 	case "ping":
 		return result(id, struct{}{}), true
 	case "tools/list":
 		return result(id, toolList{Tools: definitions}), true
 	case "tools/call":
-		return call(ctx, id, params), true
+		return call(ctx, id, message.Params), true
 	default:
 		return fail(id, methodNotFound, "The method is not supported."), true
 	}
 }
 
 func initialize(params jsontext.Value) server {
+	var asked struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	// Whatever else the client sent, it gets the newest version.
+	_ = json.Unmarshal(params, &asked, jsontext.AllowDuplicateNames(true))
+
 	version := protocolVersions[0]
-	if asked, ok := text(members(params)["protocolVersion"]); ok && slices.Contains(protocolVersions, asked) {
-		version = asked
+	if slices.Contains(protocolVersions, asked.ProtocolVersion) {
+		version = asked.ProtocolVersion
 	}
 
 	return server{
@@ -143,12 +150,15 @@ func initialize(params jsontext.Value) server {
 }
 
 func call(ctx context.Context, id, params jsontext.Value) answer {
-	request := members(params)
-	name, ok := text(request["name"])
-	if !ok {
+	var request struct {
+		Name      *string        `json:"name"`
+		Arguments jsontext.Value `json:"arguments"`
+	}
+	err := json.Unmarshal(params, &request, jsontext.AllowDuplicateNames(true))
+	if err != nil || request.Name == nil {
 		return fail(id, invalidParams, "The tool name is required.")
 	}
-	arguments := request["arguments"]
+	name, arguments := *request.Name, request.Arguments
 	if len(arguments) == 0 || arguments.Kind() == 'n' {
 		arguments = jsontext.Value("{}")
 	}
@@ -186,31 +196,4 @@ func result(id jsontext.Value, result any) answer {
 
 func fail(id jsontext.Value, code int, message string) answer {
 	return answer{JSONRPC: "2.0", ID: id, Error: &failure{Code: code, Message: message}}
-}
-
-// members are the members of a JSON object; anything else has none.
-func members(value jsontext.Value) map[string]jsontext.Value {
-	if len(value) == 0 || value.Kind() != '{' {
-		return nil
-	}
-
-	var object map[string]jsontext.Value
-	if err := json.Unmarshal(value, &object, jsontext.AllowDuplicateNames(true)); err != nil {
-		return nil
-	}
-
-	return object
-}
-
-func text(value jsontext.Value) (string, bool) {
-	if len(value) == 0 || value.Kind() != '"' {
-		return "", false
-	}
-
-	var text string
-	if err := json.Unmarshal(value, &text); err != nil {
-		return "", false
-	}
-
-	return text, true
 }

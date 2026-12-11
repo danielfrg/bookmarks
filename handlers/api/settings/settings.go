@@ -24,7 +24,7 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	settings, err := actions.UpdateSettings(r, input.Changes())
+	settings, err := actions.UpdateSettings(r, input.Values())
 	if err != nil {
 		return web.Fail(err)
 	}

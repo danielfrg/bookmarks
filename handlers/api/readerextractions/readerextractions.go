@@ -18,7 +18,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if _, err := queue.Dispatch(r, jobs.ExtractReaderText{BookmarkID: bookmark.ID}); err != nil {
+	if _, err := queue.Dispatch(r, jobs.ExtractReaderText{Bookmark: bookmark}); err != nil {
 		return web.Fail(err)
 	}
 

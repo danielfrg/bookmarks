@@ -31,7 +31,6 @@ func TestAddressesInsideTheNetworkAreRefused(t *testing.T) {
 		"http://localhost/",
 		"http://LOCALHOST:3000/",
 		"http://0.0.0.0/",
-		"http://2130706433/",
 	} {
 		if _, err := fetcher.Get(client.Context(), url, 1024); !errors.Is(err, fetch.ErrBlockedAddress) {
 			t.Errorf("%s: %v", url, err)

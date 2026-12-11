@@ -1,17 +1,23 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 
 	"app/actions"
+	"app/http/requests"
 	"app/models"
 	"app/services/reader"
 	"app/services/search"
@@ -46,22 +52,84 @@ func refused(format string, args ...any) error {
 func callTool(ctx context.Context, name string, arguments jsontext.Value) (any, error) {
 	switch name {
 	case "search_bookmarks":
-		return searchBookmarks(ctx, arguments)
+		return run(ctx, arguments, searchBookmarks)
 	case "read_bookmark":
-		return readBookmark(ctx, arguments)
+		return run(ctx, arguments, readBookmark)
 	case "list_tags":
 		return listTags(ctx)
 	case "add_bookmark":
-		return addBookmark(ctx, arguments)
+		return run(ctx, arguments, addBookmark)
 	default:
 		return nil, errUnknownTool
 	}
 }
 
+// run runs a tool on its arguments, once they fit its input and pass its rules. Arguments a tool
+// does not know are ignored.
+func run[In, Out any](
+	ctx context.Context,
+	arguments jsontext.Value,
+	tool func(context.Context, In) (Out, error),
+) (any, error) {
+	var input In
+	if err := json.Unmarshal(arguments, &input, jsontext.AllowDuplicateNames(true)); err != nil {
+		return nil, refused("Invalid arguments: %s", mismatch(err))
+	}
+
+	failed, err := validation.Validate(ctx, &input)
+	if err != nil {
+		return nil, err
+	}
+	if len(failed) > 0 {
+		var messages []string
+		for _, field := range failed {
+			messages = append(messages, field.Messages...)
+		}
+
+		return nil, refused("Invalid arguments: %s", strings.Join(messages, " "))
+	}
+
+	return tool(ctx, input)
+}
+
+// mismatch names the argument whose value is not of its type, in the words validation uses.
+func mismatch(err error) string {
+	failed, ok := errors.AsType[*json.SemanticError](err)
+	if !ok || failed.JSONPointer == "" {
+		return "The arguments must be an object."
+	}
+
+	expected := "a list"
+	switch failed.GoType.Kind() {
+	case reflect.String:
+		expected = "a string"
+	case reflect.Int, reflect.Int64:
+		expected = "an integer"
+	case reflect.Bool:
+		expected = "true or false"
+	}
+	field := strings.ReplaceAll(strings.TrimPrefix(string(failed.JSONPointer), "/"), "/", ".")
+
+	return fmt.Sprintf("The %s field must be %s.", field, expected)
+}
+
+type searchInput struct {
+	Query  string `json:"query"`
+	Limit  int    `json:"limit"`
+	Offset int    `json:"offset"`
+}
+
+func (in *searchInput) Rules() validation.Rules {
+	return validation.For(in,
+		rule.Field(&in.Limit, rule.Between(0, maxLimit)),
+		rule.Field(&in.Offset, rule.Min(0)),
+	)
+}
+
 type searchOutput struct {
-	NextOffset *int        `json:"next_offset"`
 	Results    []searchHit `json:"results"`
 	Total      int         `json:"total"`
+	NextOffset *int        `json:"next_offset"`
 }
 
 type searchHit struct {
@@ -74,44 +142,23 @@ type searchHit struct {
 	ReaderStatus models.ReaderStatus `json:"reader_status"`
 }
 
-func searchBookmarks(ctx context.Context, arguments jsontext.Value) (any, error) {
-	var (
-		text          string
-		limit, offset *int64
-	)
-	err := decode(arguments,
-		field{name: "query", read: intoString(&text)},
-		field{name: "limit", read: intoOptionalInteger(&limit)},
-		field{name: "offset", read: intoOptionalInteger(&offset)},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	size, ok := within(limit, defaultLimit, maxLimit)
-	if !ok {
-		return nil, refused("limit: must be between 1 and %d", maxLimit)
-	}
-	skip, ok := notNegative(offset)
-	if !ok {
-		return nil, refused("offset: must not be negative")
-	}
-	expr, err := search.Parse(text)
+func searchBookmarks(ctx context.Context, in searchInput) (searchOutput, error) {
+	expr, err := search.Parse(in.Query)
 	if invalid, ok := errors.AsType[*search.InvalidQuery](err); ok {
-		return nil, refused("query: %s", invalid.Message)
+		return searchOutput{}, refused("query: %s", invalid.Message)
 	}
 	if err != nil {
-		return nil, err
+		return searchOutput{}, err
 	}
 
 	matching := search.Search{Expr: expr, Sort: models.Relevance, Snippets: true}
 	total, err := matching.Count(ctx)
 	if err != nil {
-		return nil, err
+		return searchOutput{}, err
 	}
-	hits, err := matching.Hits(ctx, size, skip)
+	hits, err := matching.Hits(ctx, cmp.Or(in.Limit, defaultLimit), in.Offset)
 	if err != nil {
-		return nil, err
+		return searchOutput{}, err
 	}
 
 	output := searchOutput{Results: make([]searchHit, 0, len(hits)), Total: total}
@@ -126,11 +173,25 @@ func searchBookmarks(ctx context.Context, arguments jsontext.Value) (any, error)
 			ReaderStatus: hit.Bookmark.ReaderStatus,
 		})
 	}
-	if next := skip + len(hits); len(hits) > 0 && next < total {
+	if next := in.Offset + len(hits); len(hits) > 0 && next < total {
 		output.NextOffset = &next
 	}
 
 	return output, nil
+}
+
+type readInput struct {
+	ID       *int64 `json:"id"`
+	Offset   int    `json:"offset"`
+	MaxChars int    `json:"max_chars"`
+}
+
+func (in *readInput) Rules() validation.Rules {
+	return validation.For(in,
+		rule.Field(&in.ID, rule.Required),
+		rule.Field(&in.Offset, rule.Min(0)),
+		rule.Field(&in.MaxChars, rule.Between(0, maxMaxChars)).Label("max_chars"),
+	)
 }
 
 type readOutput struct {
@@ -154,41 +215,20 @@ type readerPage struct {
 	WordCount  int64  `json:"word_count"`
 }
 
-func readBookmark(ctx context.Context, arguments jsontext.Value) (any, error) {
-	var (
-		id               int64
-		offset, maxChars *int64
-	)
-	err := decode(arguments,
-		field{name: "id", required: true, read: intoInteger(&id)},
-		field{name: "offset", read: intoOptionalInteger(&offset)},
-		field{name: "max_chars", read: intoOptionalInteger(&maxChars)},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	size, ok := within(maxChars, defaultMaxChars, maxMaxChars)
-	if !ok {
-		return nil, refused("max_chars: must be between 1 and %d", maxMaxChars)
-	}
-	skip, ok := notNegative(offset)
-	if !ok {
-		return nil, refused("offset: must not be negative")
-	}
-	bookmark, err := model.Query[models.Bookmark]().With("tags").Find(ctx, id)
+func readBookmark(ctx context.Context, in readInput) (readOutput, error) {
+	bookmark, err := model.Query[models.Bookmark]().With("tags").Find(ctx, *in.ID)
 	if db.IsNotFound(err) {
-		return nil, refused("Bookmark not found")
+		return readOutput{}, refused("Bookmark not found")
 	}
 	if err != nil {
-		return nil, err
+		return readOutput{}, err
 	}
 
 	text, err := model.Query[models.ReaderText]().WhereEq("bookmark_id", bookmark.ID).First(ctx)
 	if db.IsNotFound(err) {
 		text.Status = models.ReaderNone
 	} else if err != nil {
-		return nil, err
+		return readOutput{}, err
 	}
 
 	output := readOutput{
@@ -204,13 +244,13 @@ func readBookmark(ctx context.Context, arguments jsontext.Value) (any, error) {
 
 	switch text.Status {
 	case models.ReaderOK:
-		page := reader.Page(text.Markdown, skip, size)
+		page := reader.Page(text.Markdown, in.Offset, cmp.Or(in.MaxChars, defaultMaxChars))
 		if page == nil {
-			return nil, refused("offset: is past the end of the text")
+			return readOutput{}, refused("offset: is past the end of the text")
 		}
 		output.ReaderText = &readerPage{
 			Markdown:   page.Markdown,
-			Offset:     skip,
+			Offset:     in.Offset,
 			TotalChars: page.TotalChars,
 			NextOffset: page.NextOffset,
 			WordCount:  text.WordCount,
@@ -231,10 +271,10 @@ type tagCount struct {
 	Count int    `json:"count"`
 }
 
-func listTags(ctx context.Context) (any, error) {
+func listTags(ctx context.Context) (tagsOutput, error) {
 	tags, err := model.Query[models.Tag]().WithCount("bookmarks").OrderBy("name").Get(ctx)
 	if err != nil {
-		return nil, err
+		return tagsOutput{}, err
 	}
 
 	output := tagsOutput{Tags: make([]tagCount, 0, len(tags))}
@@ -249,80 +289,57 @@ func listTags(ctx context.Context) (any, error) {
 	return output, nil
 }
 
+type addInput struct {
+	URL    string   `json:"url"`
+	Title  *string  `json:"title"`
+	Tags   []string `json:"tags"`
+	Notes  *string  `json:"notes"`
+	Unread *bool    `json:"unread"`
+}
+
+func (in *addInput) Rules() validation.Rules {
+	return validation.For(in,
+		rule.Field(&in.URL, rule.Required, rule.Max(urls.MaxLength), requests.BookmarkURL),
+	)
+}
+
 type addOutput struct {
 	ID      int64  `json:"id"`
 	Created bool   `json:"created"`
 	URL     string `json:"url"`
 }
 
-func addBookmark(ctx context.Context, arguments jsontext.Value) (any, error) {
-	var (
-		url          string
-		title, notes *string
-		tags         *[]string
-		unread       *bool
-	)
-	err := decode(arguments,
-		field{name: "url", required: true, read: intoString(&url)},
-		field{name: "title", read: intoOptionalString(&title)},
-		field{name: "tags", read: intoOptionalStrings(&tags)},
-		field{name: "notes", read: intoOptionalString(&notes)},
-		field{name: "unread", read: intoOptionalBool(&unread)},
-	)
-	if err != nil {
-		return nil, err
+func addBookmark(ctx context.Context, in addInput) (addOutput, error) {
+	values := db.Values{}
+	if in.Title != nil {
+		values["title"] = *in.Title
 	}
-
-	if !urls.IsValid(url) {
-		return nil, refused("url: must be an http or https URL")
+	if in.Notes != nil {
+		values["notes"] = *in.Notes
 	}
+	if in.Unread != nil {
+		values["unread"] = *in.Unread
+	}
+	tags := in.Tags
 
-	changes := actions.BookmarkChanges{Title: title, Notes: notes, Tags: tags, Unread: unread}
 	existing, err := model.Query[models.Bookmark]().
 		With("tags").
-		WhereEq("url_normalized", urls.Normalize(url)).
+		WhereEq("url_normalized", urls.Normalize(in.URL)).
 		First(ctx)
 	switch {
 	case err == nil:
 		// What is already there was curated by its owner: only new tags are added.
-		kept := existing.TagNames()
-		if tags != nil {
-			kept = append(kept, *tags...)
-		}
-		changes = actions.BookmarkChanges{Tags: &kept}
+		values, tags = nil, append(existing.TagNames(), tags...)
 	case !db.IsNotFound(err):
-		return nil, err
+		return addOutput{}, err
 	}
 
-	saved, err := actions.SaveBookmark(ctx, strings.TrimSpace(url), changes)
+	saved, err := actions.SaveBookmark(ctx, strings.TrimSpace(in.URL), values, tags)
 	if err != nil {
-		return nil, err
+		return addOutput{}, err
 	}
 
 	return addOutput{ID: saved.Bookmark.ID, Created: saved.Created, URL: saved.Bookmark.URL}, nil
-}
-
-// within is the size asked for, or fallback when none (or zero) was; ok is false outside 1..=most.
-func within(asked *int64, fallback, most int) (size int, ok bool) {
-	if asked == nil || *asked == 0 {
-		return fallback, true
-	}
-	if *asked < 1 || *asked > int64(most) {
-		return 0, false
-	}
-
-	return int(*asked), true
-}
-
-func notNegative(asked *int64) (offset int, ok bool) {
-	if asked == nil {
-		return 0, true
-	}
-	if *asked < 0 || int64(int(*asked)) != *asked {
-		return 0, false
-	}
-
-	return int(*asked), true
 }
 
 func date(at time.Time) string {

@@ -16,8 +16,8 @@ The Go module is `app`; packages import each other as `app/models`, `app/actions
 - `main.go` — Runs the application with `bootstrap.Options()`.
 - `bootstrap/app.go` — Application options (`bootstrap.Options()`): configuration, routes, middleware, trusted hosts, the database driver, migrations, commands, jobs, and services.
 - `routes/` — Route definitions (`web.go`, `api.go`, and `bare.go` for the routes that run outside both groups: files and MCP). The health check `/healthz` is the framework's health route.
-- `handlers/` — Request handler packages organized by resource. `handlers/<resource>` serves the web UI and returns Inertia pages; `handlers/api/<resource>` serves `/api` and returns JSON resources; models are never returned directly.
-- `http/requests/` — Validated input structs shared by the web and API handlers (`NewBookmark`, `EditBookmark`, `RenameTag`, `BulkRequest`, `ArchiveUpload`).
+- `handlers/` — Request handler packages organized by resource. `handlers/<resource>` serves the web UI and returns Inertia pages; `handlers/api/<resource>` serves `/api` and returns JSON resources; models are never returned directly. A handler both groups route to (`netscapeexports`) lives in `handlers/`; a query or rule two handlers share lives in `models`, `actions` or a service, not in one of the handler packages.
+- `http/requests/` — Validated input structs shared by the web and API handlers (`NewBookmark`, `EditBookmark`, `RenameTag`, `BulkRequest`, `ArchiveUpload`), the list page's query string (`ListQuery`), and `BookmarkURL`, the one rule for a URL a bookmark can have. The bookmark and settings actions take column values (`db.Values`) and, for bookmarks, a tags list where nil leaves the tags alone.
 - `http/resources/` — The JSON shapes of the API (`resources.Bookmark`, `resources.Tag`); the web pages get the same shapes as props.
 - `http/guard/` — The middleware that decides who may call `/api` (`RequireAPIToken`) and `/mcp` (`ProtectMCP`).
 - `actions/` — Rules shared by more than one caller, one flat package (saving and updating bookmarks, bulk actions, saved searches, renaming tags, creating and verifying API tokens, changing settings, Netscape import and export).
@@ -25,7 +25,7 @@ The Go module is `app`; packages import each other as `app/models`, `app/actions
 - `services/services.go` — The app's own settings (`services.Bookmarks`, the `BOOKMARKS_*` variables) and the services built in `services.New`, read anywhere with `services.From(ctx)`.
 - `services/<name>/` — `search`: the full-text index and bookmark search; `archivefiles`: gzipped archive files on disk; `images`: favicons and previews; `fetch`: the HTTP client for pages, which only connects to public addresses; `metadata`, `capture`, `reader`: page metadata, basic captures and reader text; `netscape`: reading and writing Netscape bookmark files.
 - `mcp/` — The MCP endpoint: JSON-RPC answers (stateless, one answer per POST) and the tools with their schemas.
-- `jobs/` — Background work, run by `queue:work`: `FetchMetadata`, `CapturePage`, `ExtractReaderText`, `SaveToWayback`. Listed in `jobs.All`.
+- `jobs/` — Background work, run by `queue:work`: `FetchMetadata`, `CapturePage`, `ExtractReaderText`, `SaveToWayback`. Listed in `jobs.All`. Each carries its bookmark as a `queue:"model"` field, so the worker reloads the row and drops the job when the bookmark is gone.
 - `support/<name>/` — Framework-free helpers: `urls` (URL normalization), `autotags` (auto-tagging rules), `query` (the search query language), and `sqlite` (the app's SQLite driver).
 - `commands/` — Console commands, listed in `commands.All`. `start.go` (`start`) is what the container runs: migrations, then the server and a queue worker as child processes that stop together.
 - `database/migrations/` — Migrations, listed in `migrations.All`. `database/factories/` — Model factories for tests.

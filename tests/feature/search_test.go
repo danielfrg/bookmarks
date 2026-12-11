@@ -32,7 +32,7 @@ func (s searches) add(url, title string, tagNames ...string) int64 {
 	// A minute apart, so "newest first" is the reverse of creation order...
 	s.client.Travel(time.Minute)
 
-	return mustSave(s.t, s.client, url, actions.BookmarkChanges{Title: &title, Tags: &tagNames}).ID
+	return mustSave(s.t, s.client, url, db.Values{"title": title}, tagNames...).ID
 }
 
 func (s searches) searching(text string) search.Search {
@@ -393,14 +393,14 @@ func TestTheIndexFollowsEveryWrite(t *testing.T) {
 	assertIDs(t, "other, after a merge", s.found("other"))
 	s.client.AssertDatabaseCount("tags", 1)
 
-	_, err := actions.UpdateBookmark(ctx, mustFind(t, s.client, a), nil, actions.BookmarkChanges{Title: new("Zebra")})
+	_, err := actions.UpdateBookmark(ctx, mustFind(t, s.client, a), db.Values{"title": "Zebra"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertIDs(t, "zebra", s.found("zebra"), a)
 	assertIDs(t, "one", s.found("one"))
 
-	_, err = actions.UpdateBookmark(ctx, mustFind(t, s.client, a), nil, actions.BookmarkChanges{Tags: &[]string{"fresh"}})
+	_, err = actions.UpdateBookmark(ctx, mustFind(t, s.client, a), nil, []string{"fresh"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +443,7 @@ func TestAFailedSaveLeavesNoIndexRow(t *testing.T) {
 	failure := errors.New("fail after the save")
 
 	err := db.Transaction(s.client.Context(), func(ctx context.Context) error {
-		if _, err := actions.SaveBookmark(ctx, "https://a.test", actions.BookmarkChanges{}); err != nil {
+		if _, err := actions.SaveBookmark(ctx, "https://a.test", nil, nil); err != nil {
 			return err
 		}
 

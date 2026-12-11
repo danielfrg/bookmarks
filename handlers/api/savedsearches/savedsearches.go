@@ -1,8 +1,6 @@
 package savedsearches
 
 import (
-	"context"
-
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
@@ -13,12 +11,12 @@ import (
 )
 
 func Index(r *web.Request) *web.Response {
-	saved, err := InOrder(r)
+	saved, err := model.Query[models.SavedSearch]().Scope(models.InListOrder).Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return web.JSON(saved)
+	return web.JSON(resources.NewSavedSearches(saved))
 }
 
 func Store(r *web.Request) *web.Response {
@@ -82,14 +80,4 @@ func Destroy(r *web.Request) *web.Response {
 	}
 
 	return web.NoContent()
-}
-
-// InOrder is every saved search in display order.
-func InOrder(ctx context.Context) ([]resources.SavedSearch, error) {
-	saved, err := model.Query[models.SavedSearch]().OrderBy("sort_order").OrderBy("id").Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return resources.NewSavedSearches(saved), nil
 }

@@ -8,12 +8,11 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
-	"app/handlers/api/archives"
-	"app/handlers/api/bookmarkchecks"
+	"app/http/requests"
 	"app/http/resources"
 	"app/models"
+	"app/services"
 	"app/services/metadata"
-	"app/support/urls"
 )
 
 // A bookmark opened in a dialog; Bookmark is null when it doesn't exist.
@@ -60,23 +59,19 @@ func open(ctx context.Context, id *int64) (*opened, error) {
 		return nil, nil
 	}
 
-	bookmark, err := found(model.Query[models.Bookmark]().Scope(models.Detailed).Find(ctx, *id))
-	if err != nil {
-		return nil, err
-	}
-	text, err := found(model.Query[models.ReaderText]().WhereEq("bookmark_id", *id).First(ctx))
+	bookmark, err := withReaderText(ctx, *id)
 	if err != nil {
 		return nil, err
 	}
 
 	dialog := opened{ID: *id, Archives: []resources.Archive{}}
-	if bookmark != nil {
-		dialog.Bookmark = new(resources.NewBookmark(*bookmark))
-		if dialog.Archives, err = archives.NewestFirst(ctx, bookmark); err != nil {
-			return nil, err
-		}
+	if bookmark == nil {
+		return &dialog, nil
 	}
-	if text != nil {
+
+	dialog.Bookmark = new(resources.NewBookmark(*bookmark))
+	dialog.Archives = resources.NewArchives(bookmark.Archives)
+	if text := bookmark.ReaderText; text != nil {
 		dialog.Reader = &readerInfo{
 			Status:      text.Status,
 			Error:       text.Error,
@@ -93,20 +88,18 @@ func read(ctx context.Context, id *int64) (*reading, error) {
 		return nil, nil
 	}
 
-	bookmark, err := found(model.Query[models.Bookmark]().Scope(models.Detailed).Find(ctx, *id))
-	if err != nil {
-		return nil, err
-	}
-	text, err := found(model.Query[models.ReaderText]().WhereEq("bookmark_id", *id).First(ctx))
+	bookmark, err := withReaderText(ctx, *id)
 	if err != nil {
 		return nil, err
 	}
 
 	page := reading{ID: *id, Status: models.ReaderNone}
-	if bookmark != nil {
-		page.Bookmark = new(resources.NewBookmark(*bookmark))
+	if bookmark == nil {
+		return &page, nil
 	}
-	if text != nil {
+
+	page.Bookmark = new(resources.NewBookmark(*bookmark))
+	if text := bookmark.ReaderText; text != nil {
 		page.Status = text.Status
 		page.Error = text.Error
 		page.Markdown = text.Markdown
@@ -117,27 +110,25 @@ func read(ctx context.Context, id *int64) (*reading, error) {
 	return &page, nil
 }
 
-func draftOf(ctx context.Context, list ListQuery, settings models.Settings) (*draft, error) {
-	if !list.isAdding() {
+func draftOf(ctx context.Context, list requests.ListQuery, settings models.Settings) (*draft, error) {
+	if !list.IsAdding() {
 		return nil, nil
 	}
 
+	url := deref(list.URL)
 	adding := draft{
-		URL:           deref(list.URL),
+		URL:           url,
 		Title:         deref(list.Title),
+		AutoTags:      settings.AutoTagsFor(url),
 		DefaultUnread: settings.DefaultUnread,
 	}
-	var err error
-	if adding.AutoTags, err = bookmarkchecks.TagsFor(ctx, adding.URL); err != nil {
-		return nil, err
-	}
-	if adding.URL == "" {
+	if url == "" {
 		return &adding, nil
 	}
 
 	existing, err := found(model.Query[models.Bookmark]().
 		Scope(models.Detailed).
-		WhereEq("url_normalized", urls.Normalize(adding.URL)).
+		Scope(models.SavedAs(url)).
 		First(ctx))
 	if err != nil {
 		return nil, err
@@ -147,11 +138,16 @@ func draftOf(ctx context.Context, list ListQuery, settings models.Settings) (*dr
 	switch {
 	case existing != nil:
 		adding.Existing = new(resources.NewBookmark(*existing))
-	case strings.HasPrefix(adding.URL, "http://") || strings.HasPrefix(adding.URL, "https://"):
-		adding.Metadata = bookmarkchecks.PageMetadata(ctx, adding.URL)
+	case strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://"):
+		adding.Metadata = metadata.Lookup(ctx, services.From(ctx).Fetcher, url)
 	}
 
 	return &adding, nil
+}
+
+// The bookmark a dialog is opened on, with its reader text; nil when it doesn't exist.
+func withReaderText(ctx context.Context, id int64) (*models.Bookmark, error) {
+	return found(model.Query[models.Bookmark]().Scope(models.Detailed).With("reader_text").Find(ctx, id))
 }
 
 // The row of a lookup, or nil when there is none.

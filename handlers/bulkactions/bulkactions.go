@@ -5,17 +5,17 @@ import (
 	"errors"
 	"fmt"
 
+	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
 	"app/actions"
-	"app/handlers/bookmarks"
 	"app/http/requests"
 	"app/services/search"
 )
 
 func Store(r *web.Request) *web.Response {
-	list, err := bookmarks.ListQueryFrom(r)
+	list, err := requests.ListQueryFrom(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -29,10 +29,9 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	selection := actions.BulkSelection{IDs: input.IDs}
-	if input.AllMatching != nil && *input.AllMatching {
+	if input.AllMatching {
 		matching, err := list.Search(r)
-		var invalid *search.InvalidQuery
-		if errors.Is(err, bookmarks.ErrSavedSearchGone) || errors.As(err, &invalid) {
+		if _, unreadable := errors.AsType[*search.InvalidQuery](err); unreadable || db.IsNotFound(err) {
 			return web.Invalid("query", "The search could not be read.")
 		}
 		if err != nil {

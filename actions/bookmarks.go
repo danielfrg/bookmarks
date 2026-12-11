@@ -2,8 +2,10 @@ package actions
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"net/http"
-	"time"
+	"slices"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -18,19 +20,6 @@ import (
 	"app/support/autotags"
 	"app/support/urls"
 )
-
-// BookmarkChanges are the fields a caller may set; nil leaves the field as it is.
-type BookmarkChanges struct {
-	Title       *string
-	Description *string
-	Notes       *string
-	Tags        *[]string
-	Unread      *bool
-	// When it was added and last modified, for a bookmark that comes from somewhere else. Only a
-	// new bookmark takes them.
-	CreatedAt *time.Time
-	UpdatedAt *time.Time
-}
 
 // SavedBookmark is the bookmark a save ended on, with its tags and archives loaded.
 type SavedBookmark struct {
@@ -56,15 +45,20 @@ const (
 	CaptureNothing
 )
 
-// SaveBookmark creates the bookmark for url, or applies changes to the one whose normalized URL
-// matches, and queues the usual background work.
-func SaveBookmark(ctx context.Context, url string, changes BookmarkChanges) (SavedBookmark, error) {
-	return SaveBookmarkWith(ctx, url, changes, CaptureByServer)
+// SaveBookmark creates the bookmark for url, or merges into the one whose normalized URL matches
+// as UpdateBookmark does, and queues the usual background work.
+//
+// Values are columns of the bookmark: title, description, notes and unread, each left out to keep
+// what is there (or, for a new bookmark, the default). A bookmark that comes from somewhere else
+// may bring its created_at and updated_at; only a new bookmark takes them. Tags replace the tags
+// unless nil, and a new bookmark also gets the tags of the auto-tagging rules its URL matches.
+func SaveBookmark(ctx context.Context, url string, values db.Values, tags []string) (SavedBookmark, error) {
+	return SaveBookmarkWith(ctx, url, values, tags, CaptureByServer)
 }
 
 // SaveBookmarkWith is SaveBookmark with a choice about capturing the page.
-func SaveBookmarkWith(ctx context.Context, url string, changes BookmarkChanges, capture Capture) (SavedBookmark, error) {
-	saved, err := storeBookmark(ctx, url, changes)
+func SaveBookmarkWith(ctx context.Context, url string, values db.Values, tags []string, capture Capture) (SavedBookmark, error) {
+	saved, err := storeBookmark(ctx, url, values, tags)
 	if err != nil {
 		return SavedBookmark{}, err
 	}
@@ -77,22 +71,22 @@ func SaveBookmarkWith(ctx context.Context, url string, changes BookmarkChanges, 
 }
 
 func queueBackgroundWork(ctx context.Context, saved SavedBookmark, capture Capture) error {
-	id := saved.Bookmark.ID
+	bookmark := saved.Bookmark
 
 	if !saved.Created {
-		if capture != CaptureByServer || len(saved.Bookmark.Archives) > 0 {
+		if capture != CaptureByServer || len(bookmark.Archives) > 0 {
 			return nil
 		}
-		_, err := queue.Dispatch(ctx, jobs.CapturePage{BookmarkID: id})
+		_, err := queue.Dispatch(ctx, jobs.CapturePage{Bookmark: bookmark})
 
 		return err
 	}
 
-	if _, err := queue.Dispatch(ctx, jobs.FetchMetadata{BookmarkID: id}); err != nil {
+	if _, err := queue.Dispatch(ctx, jobs.FetchMetadata{Bookmark: bookmark}); err != nil {
 		return err
 	}
 	if capture == CaptureByServer {
-		if _, err := queue.Dispatch(ctx, jobs.CapturePage{BookmarkID: id}); err != nil {
+		if _, err := queue.Dispatch(ctx, jobs.CapturePage{Bookmark: bookmark}); err != nil {
 			return err
 		}
 	}
@@ -101,74 +95,82 @@ func queueBackgroundWork(ctx context.Context, saved SavedBookmark, capture Captu
 	if err != nil || !settings.WaybackEnabled {
 		return err
 	}
-	_, err = queue.Dispatch(ctx, jobs.SaveToWayback{BookmarkID: id})
+	_, err = queue.Dispatch(ctx, jobs.SaveToWayback{Bookmark: bookmark})
 
 	return err
 }
 
-func storeBookmark(ctx context.Context, url string, changes BookmarkChanges) (SavedBookmark, error) {
-	normalized := urls.Normalize(url)
-
-	merge := func() (SavedBookmark, bool, error) {
-		existing, err := model.Query[models.Bookmark]().WhereEq("url_normalized", normalized).First(ctx)
-		if db.IsNotFound(err) {
-			return SavedBookmark{}, false, nil
-		}
-		if err != nil {
-			return SavedBookmark{}, false, err
-		}
-		merged, err := UpdateBookmark(ctx, existing, nil, changes)
-
-		return SavedBookmark{Bookmark: merged}, true, err
-	}
-
-	if saved, found, err := merge(); found || err != nil {
-		return saved, err
-	}
-
+func storeBookmark(ctx context.Context, url string, values db.Values, tags []string) (SavedBookmark, error) {
 	settings, err := models.CurrentSettings(ctx)
 	if err != nil {
 		return SavedBookmark{}, err
 	}
-	fresh := forNewBookmark(url, changes, settings)
 
-	created, err := db.TransactionValue(ctx, func(ctx context.Context) (models.Bookmark, error) {
-		return createBookmark(ctx, url, normalized, fresh)
+	// A new bookmark is unread when the settings say so and the save does not.
+	fresh := db.Values{"url": url, "unread": settings.DefaultUnread}
+	maps.Copy(fresh, values)
+
+	return db.TransactionValue(ctx, func(ctx context.Context) (SavedBookmark, error) {
+		// The unique normalized URL settles a concurrent save of the same URL: the one that
+		// loses finds the other's bookmark here, and merges into it.
+		bookmark, created, err := model.FirstOrCreate[models.Bookmark](ctx, db.Values{"url_normalized": urls.Normalize(url)}, fresh)
+		if err != nil {
+			return SavedBookmark{}, err
+		}
+
+		if created {
+			bookmark, err = withTags(ctx, bookmark, slices.Concat(tags, autotags.Tags(settings.AutoTagRules, url)))
+		} else {
+			bookmark, err = UpdateBookmark(ctx, bookmark, values, tags)
+		}
+
+		return SavedBookmark{Bookmark: bookmark, Created: created}, err
 	})
-	// A concurrent save of the same URL won the race, so merge into it...
-	if db.IsUniqueViolation(err) {
-		if saved, found, mergeErr := merge(); found || mergeErr != nil {
-			return saved, mergeErr
+}
+
+// UpdateBookmark is an edit of bookmark: it writes values, replaces the tags unless tags is nil,
+// and always refreshes the modified time.
+//
+// Values are columns of the bookmark, as model.Update takes them, so the fields a request left
+// out are skipped. A "url" among them is a string: it is normalized again, and fails with
+// ErrURLTaken when another bookmark has it.
+func UpdateBookmark(ctx context.Context, bookmark models.Bookmark, values db.Values, tags []string) (models.Bookmark, error) {
+	// An edit happens now, whatever dates the values bring; model.Update alone would skip the
+	// modified time when nothing else changed.
+	edit := db.Values{"updated_at": date.Now(ctx)}
+	for column, value := range values {
+		if column != "created_at" && column != "updated_at" {
+			edit[column] = value
 		}
 	}
-	if err != nil {
-		return SavedBookmark{}, err
-	}
 
-	return SavedBookmark{Bookmark: created, Created: true}, nil
-}
-
-// A new bookmark is unread when the settings say so and the save does not, and gets the tags of
-// the auto-tagging rules its URL matches.
-func forNewBookmark(url string, changes BookmarkChanges, settings models.Settings) BookmarkChanges {
-	if changes.Unread == nil {
-		changes.Unread = &settings.DefaultUnread
-	}
-
-	tags := []string{}
-	if changes.Tags != nil {
-		tags = append(tags, *changes.Tags...)
-	}
-	tags = append(tags, autotags.Tags(settings.AutoTagRules, url)...)
-	changes.Tags = &tags
-
-	return changes
-}
-
-// UpdateBookmark applies changes, and url when given, to bookmark.
-func UpdateBookmark(ctx context.Context, bookmark models.Bookmark, url *string, changes BookmarkChanges) (models.Bookmark, error) {
 	return db.TransactionValue(ctx, func(ctx context.Context) (models.Bookmark, error) {
-		return applyChanges(ctx, bookmark, url, changes)
+		if value, changed := edit["url"]; changed {
+			url, ok := value.(string)
+			if !ok {
+				return models.Bookmark{}, fmt.Errorf("actions: a bookmark's url must be a string, not %T", value)
+			}
+
+			normalized := urls.Normalize(url)
+			taken, err := model.Query[models.Bookmark]().
+				WhereEq("url_normalized", normalized).
+				WhereNe("id", bookmark.ID).
+				Exists(ctx)
+			if err != nil {
+				return models.Bookmark{}, err
+			}
+			if taken {
+				return models.Bookmark{}, ErrURLTaken
+			}
+
+			edit["url_normalized"] = normalized
+		}
+
+		if err := model.Update(ctx, &bookmark, edit); err != nil {
+			return models.Bookmark{}, err
+		}
+
+		return withTags(ctx, bookmark, tags)
 	})
 }
 
@@ -207,81 +209,11 @@ func DeleteBookmark(ctx context.Context, bookmark models.Bookmark) error {
 	return images.RemovePreviewIfUnused(ctx, *preview)
 }
 
-func createBookmark(ctx context.Context, url, normalized string, changes BookmarkChanges) (models.Bookmark, error) {
-	bookmark := models.Bookmark{URL: url, URLNormalized: normalized}
-
-	if changes.Title != nil {
-		bookmark.Title = *changes.Title
-	}
-	if changes.Description != nil {
-		bookmark.Description = *changes.Description
-	}
-	if changes.Notes != nil {
-		bookmark.Notes = *changes.Notes
-	}
-	if changes.Unread != nil {
-		bookmark.Unread = *changes.Unread
-	}
-
-	if changes.CreatedAt != nil {
-		bookmark.CreatedAt = *changes.CreatedAt
-		bookmark.UpdatedAt = *changes.CreatedAt
-		if changes.UpdatedAt != nil {
-			bookmark.UpdatedAt = *changes.UpdatedAt
-		}
-	}
-
-	if err := model.Create(ctx, &bookmark); err != nil {
-		return models.Bookmark{}, err
-	}
-
-	return withTags(ctx, bookmark, changes.Tags)
-}
-
-func applyChanges(ctx context.Context, bookmark models.Bookmark, url *string, changes BookmarkChanges) (models.Bookmark, error) {
-	values := db.Values{"updated_at": date.Now(ctx)}
-
-	if url != nil {
-		normalized := urls.Normalize(*url)
-		taken, err := model.Query[models.Bookmark]().
-			WhereEq("url_normalized", normalized).
-			WhereNe("id", bookmark.ID).
-			Exists(ctx)
-		if err != nil {
-			return models.Bookmark{}, err
-		}
-		if taken {
-			return models.Bookmark{}, ErrURLTaken
-		}
-
-		values["url"] = *url
-		values["url_normalized"] = normalized
-	}
-	if changes.Title != nil {
-		values["title"] = *changes.Title
-	}
-	if changes.Description != nil {
-		values["description"] = *changes.Description
-	}
-	if changes.Notes != nil {
-		values["notes"] = *changes.Notes
-	}
-	if changes.Unread != nil {
-		values["unread"] = *changes.Unread
-	}
-
-	if err := model.Update(ctx, &bookmark, values); err != nil {
-		return models.Bookmark{}, err
-	}
-
-	return withTags(ctx, bookmark, changes.Tags)
-}
-
 // withTags syncs the tags when given, then brings the search index up to date.
-func withTags(ctx context.Context, bookmark models.Bookmark, names *[]string) (models.Bookmark, error) {
+func withTags(ctx context.Context, bookmark models.Bookmark, names []string) (models.Bookmark, error) {
 	if names != nil {
 		ids := []int64{}
-		for _, name := range models.NormalizeTagNames(*names...) {
+		for _, name := range models.NormalizeTagNames(names...) {
 			tag, _, err := model.FirstOrCreate[models.Tag](ctx, db.Values{"name": name}, nil)
 			if err != nil {
 				return models.Bookmark{}, err

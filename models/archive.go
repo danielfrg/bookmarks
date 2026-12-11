@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"go.laravel.com/model"
+)
 
 type Source string
 
@@ -27,6 +31,11 @@ type Archive struct {
 	CreatedAt   time.Time `json:"created_at"`
 
 	Bookmark *Bookmark `json:"bookmark,omitzero" model:"belongs_to"`
+}
+
+// NewestFirst orders archives as the details list them.
+func NewestFirst(q *model.Builder[Archive]) *model.Builder[Archive] {
+	return q.OrderByDesc("created_at").OrderByDesc("id")
 }
 
 // IsReadable reports whether reader text can be extracted from it: HTML and PDF archives.

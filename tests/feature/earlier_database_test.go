@@ -9,7 +9,6 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
-	"app/actions"
 	"app/database/migrations"
 	"app/models"
 	"app/tests"
@@ -177,7 +176,7 @@ func TestAnEarlierDatabaseIsAdopted(t *testing.T) {
 
 	// Later the same day: as text, the earlier format would sort after it.
 	client.TravelTo(time.Date(2026, 12, 11, 18, 0, 0, 0, time.UTC))
-	fresh := mustSave(t, client, "https://example.com/new", actions.BookmarkChanges{})
+	fresh := mustSave(t, client, "https://example.com/new", nil)
 	newestFirst, err := model.Query[models.Bookmark]().Scope(models.Sorted(models.AddedDesc)).Pluck[int64](ctx, "id")
 	if err != nil {
 		t.Fatal(err)
@@ -193,7 +192,7 @@ func TestAnEarlierDatabaseIsAdopted(t *testing.T) {
 func TestAdoptingADatabaseOfThisVersionChangesNothing(t *testing.T) {
 	client := tests.New(t)
 	client.TravelTo(time.Date(2026, 12, 11, 18, 0, 0, 123456000, time.UTC))
-	bookmark := mustSave(t, client, "https://example.com/a", actions.BookmarkChanges{Title: new("Title")})
+	bookmark := mustSave(t, client, "https://example.com/a", db.Values{"title": "Title"})
 
 	adoptEarlierDatabase(t, client)
 

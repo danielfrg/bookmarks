@@ -1,3 +1,5 @@
+// Package netscapeexports downloads every bookmark as a Netscape bookmark file, for the web UI
+// and the API alike.
 package netscapeexports
 
 import (

@@ -2,23 +2,27 @@ package feature_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
 
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+
 	"app/actions"
+	"app/models"
 	"app/tests"
 )
 
 func TestSavingANewURLCreatesABookmark(t *testing.T) {
 	client := tests.New(t)
 
-	saved, err := actions.SaveBookmark(client.Context(), "https://example.com/a", actions.BookmarkChanges{
-		Title:  new("One"),
-		Notes:  new("notes"),
-		Unread: new(true),
-		Tags:   &[]string{"Go", "web"},
-	})
+	saved, err := actions.SaveBookmark(client.Context(), "https://example.com/a", db.Values{
+		"title":  "One",
+		"notes":  "notes",
+		"unread": true,
+	}, []string{"Go", "web"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,15 +51,9 @@ func TestSavingANewURLCreatesABookmark(t *testing.T) {
 
 func TestSavingTheSamePageAgainMerges(t *testing.T) {
 	client := tests.New(t)
-	first := mustSave(t, client, "https://Example.com/path/?b=2&a=1", actions.BookmarkChanges{
-		Title: new("Title"),
-		Notes: new("notes"),
-		Tags:  &[]string{"Go", "web"},
-	})
+	first := mustSave(t, client, "https://Example.com/path/?b=2&a=1", db.Values{"title": "Title", "notes": "notes"}, "Go", "web")
 
-	saved, err := actions.SaveBookmark(client.Context(), "https://example.com/path?a=1&b=2", actions.BookmarkChanges{
-		Description: new("desc"),
-	})
+	saved, err := actions.SaveBookmark(client.Context(), "https://example.com/path?a=1&b=2", db.Values{"description": "desc"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,19 +80,19 @@ func TestSavingTheSamePageAgainMerges(t *testing.T) {
 func TestMergingReplacesTagsOnlyWhenGiven(t *testing.T) {
 	client := tests.New(t)
 	url := "https://example.com/a"
-	mustSave(t, client, url, actions.BookmarkChanges{Tags: &[]string{"go", "web"}})
+	mustSave(t, client, url, nil, "go", "web")
 
-	kept := mustSave(t, client, url, actions.BookmarkChanges{})
+	kept := mustSave(t, client, url, nil)
 	if got := kept.TagNames(); !slices.Equal(got, []string{"go", "web"}) {
 		t.Errorf("without tags the bookmark has %q", got)
 	}
 
-	replaced := mustSave(t, client, url, actions.BookmarkChanges{Tags: &[]string{"A,B"}})
+	replaced := mustSave(t, client, url, nil, "A,B")
 	if got := replaced.TagNames(); !slices.Equal(got, []string{"a", "b"}) {
 		t.Errorf("with new tags the bookmark has %q", got)
 	}
 
-	cleared := mustSave(t, client, url, actions.BookmarkChanges{Tags: &[]string{}})
+	cleared := mustSave(t, client, url, nil, []string{}...)
 	if len(cleared.Tags) != 0 {
 		t.Errorf("with no tags the bookmark has %q", cleared.TagNames())
 	}
@@ -102,10 +100,10 @@ func TestMergingReplacesTagsOnlyWhenGiven(t *testing.T) {
 
 func TestMergingBumpsUpdatedAt(t *testing.T) {
 	client := tests.New(t)
-	first := mustSave(t, client, "https://example.com/a", actions.BookmarkChanges{})
+	first := mustSave(t, client, "https://example.com/a", nil)
 
 	client.Travel(time.Hour)
-	second := mustSave(t, client, "https://example.com/a", actions.BookmarkChanges{})
+	second := mustSave(t, client, "https://example.com/a", nil)
 
 	if !second.CreatedAt.Equal(first.CreatedAt) {
 		t.Errorf("created at %v, want %v", second.CreatedAt, first.CreatedAt)
@@ -117,15 +115,9 @@ func TestMergingBumpsUpdatedAt(t *testing.T) {
 
 func TestUpdateAppliesOnlyTheGivenFields(t *testing.T) {
 	client := tests.New(t)
-	bookmark := mustSave(t, client, "https://a.example", actions.BookmarkChanges{
-		Title: new("A"),
-		Notes: new("n"),
-	})
+	bookmark := mustSave(t, client, "https://a.example", db.Values{"title": "A", "notes": "n"})
 
-	updated, err := actions.UpdateBookmark(client.Context(), bookmark, nil, actions.BookmarkChanges{
-		Title: new("A2"),
-		Tags:  &[]string{"X Y"},
-	})
+	updated, err := actions.UpdateBookmark(client.Context(), bookmark, db.Values{"title": "A2"}, []string{"X Y"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,10 +132,10 @@ func TestUpdateAppliesOnlyTheGivenFields(t *testing.T) {
 
 func TestUpdateRejectsAURLAnotherBookmarkHas(t *testing.T) {
 	client := tests.New(t)
-	a := mustSave(t, client, "https://a.example", actions.BookmarkChanges{})
-	mustSave(t, client, "https://b.example", actions.BookmarkChanges{})
+	a := mustSave(t, client, "https://a.example", nil)
+	mustSave(t, client, "https://b.example", nil)
 
-	_, err := actions.UpdateBookmark(client.Context(), a, new("https://B.example/"), actions.BookmarkChanges{})
+	_, err := actions.UpdateBookmark(client.Context(), a, db.Values{"url": "https://B.example/"}, nil)
 
 	if !errors.Is(err, actions.ErrURLTaken) {
 		t.Fatalf("got %v, want %v", err, actions.ErrURLTaken)
@@ -159,9 +151,9 @@ func TestUpdateRejectsAURLAnotherBookmarkHas(t *testing.T) {
 
 func TestUpdateAcceptsAnotherSpellingOfItsOwnURL(t *testing.T) {
 	client := tests.New(t)
-	bookmark := mustSave(t, client, "https://a.example/page", actions.BookmarkChanges{})
+	bookmark := mustSave(t, client, "https://a.example/page", nil)
 
-	updated, err := actions.UpdateBookmark(client.Context(), bookmark, new("https://A.example/page/"), actions.BookmarkChanges{})
+	updated, err := actions.UpdateBookmark(client.Context(), bookmark, db.Values{"url": "https://A.example/page/"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,9 +165,9 @@ func TestUpdateAcceptsAnotherSpellingOfItsOwnURL(t *testing.T) {
 
 func TestUpdateCanMoveABookmarkToANewURL(t *testing.T) {
 	client := tests.New(t)
-	bookmark := mustSave(t, client, "https://a.example", actions.BookmarkChanges{})
+	bookmark := mustSave(t, client, "https://a.example", nil)
 
-	updated, err := actions.UpdateBookmark(client.Context(), bookmark, new("https://c.example/New"), actions.BookmarkChanges{})
+	updated, err := actions.UpdateBookmark(client.Context(), bookmark, db.Values{"url": "https://c.example/New"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +181,7 @@ func TestTagsAreReusedNotDuplicated(t *testing.T) {
 	client := tests.New(t)
 
 	for _, url := range []string{"https://a.example", "https://b.example"} {
-		mustSave(t, client, url, actions.BookmarkChanges{Tags: &[]string{"go"}})
+		mustSave(t, client, url, nil, "go")
 	}
 
 	client.AssertDatabaseCount("tags", 1)
@@ -201,18 +193,26 @@ func TestABookmarkFromSomewhereElseKeepsItsDates(t *testing.T) {
 	added := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
 	modified := added.Add(time.Hour)
 
-	onlyAdded := mustSave(t, client, "https://example.com/a", actions.BookmarkChanges{CreatedAt: &added})
-	both := mustSave(t, client, "https://example.com/b", actions.BookmarkChanges{CreatedAt: &added, UpdatedAt: &modified})
-
-	if !onlyAdded.CreatedAt.Equal(added) || !onlyAdded.UpdatedAt.Equal(added) {
-		t.Errorf("created at %v, updated at %v, want both %v", onlyAdded.CreatedAt, onlyAdded.UpdatedAt, added)
-	}
+	both := mustSave(t, client, "https://example.com/b", db.Values{"created_at": added, "updated_at": modified})
 	if !both.CreatedAt.Equal(added) || !both.UpdatedAt.Equal(modified) {
 		t.Errorf("created at %v, updated at %v, want %v and %v", both.CreatedAt, both.UpdatedAt, added, modified)
 	}
 
+	// An imported bookmark that was never modified was last modified when it was added.
+	file := fmt.Sprintf(`<DL><DT><A HREF="https://example.com/a" ADD_DATE="%d">A</A></DL>`, added.Unix())
+	if _, err := actions.ImportNetscape(client.Context(), file); err != nil {
+		t.Fatal(err)
+	}
+	onlyAdded, err := model.Query[models.Bookmark]().WhereEq("url", "https://example.com/a").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !onlyAdded.CreatedAt.Equal(added) || !onlyAdded.UpdatedAt.Equal(added) {
+		t.Errorf("created at %v, updated at %v, want both %v", onlyAdded.CreatedAt, onlyAdded.UpdatedAt, added)
+	}
+
 	// Only a new bookmark takes them.
-	merged := mustSave(t, client, "https://example.com/b", actions.BookmarkChanges{CreatedAt: &modified, UpdatedAt: &modified})
+	merged := mustSave(t, client, "https://example.com/b", db.Values{"created_at": modified, "updated_at": modified})
 	if !merged.CreatedAt.Equal(added) || !merged.UpdatedAt.After(modified) {
 		t.Errorf("after a merge: created at %v, updated at %v", merged.CreatedAt, merged.UpdatedAt)
 	}
@@ -220,16 +220,16 @@ func TestABookmarkFromSomewhereElseKeepsItsDates(t *testing.T) {
 
 func TestANewBookmarkTakesItsDefaultsFromTheSettings(t *testing.T) {
 	client := tests.New(t)
-	_, err := actions.UpdateSettings(client.Context(), actions.SettingsChanges{
-		DefaultUnread: new(true),
-		AutoTagRules:  new("example.com docs"),
+	_, err := actions.UpdateSettings(client.Context(), db.Values{
+		"default_unread": true,
+		"auto_tag_rules": "example.com docs",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	byDefault := mustSave(t, client, "https://example.com/a", actions.BookmarkChanges{Tags: &[]string{"go"}})
-	read := mustSave(t, client, "https://example.net/b", actions.BookmarkChanges{Unread: new(false)})
+	byDefault := mustSave(t, client, "https://example.com/a", nil, "go")
+	read := mustSave(t, client, "https://example.net/b", db.Values{"unread": false})
 	if !byDefault.Unread || read.Unread {
 		t.Errorf("unread by default is %t, and %t when the save says read", byDefault.Unread, read.Unread)
 	}
@@ -241,10 +241,10 @@ func TestANewBookmarkTakesItsDefaultsFromTheSettings(t *testing.T) {
 	}
 
 	// Saving an existing URL again does not reapply them.
-	if _, err := actions.UpdateBookmark(client.Context(), byDefault, nil, actions.BookmarkChanges{Unread: new(false), Tags: &[]string{}}); err != nil {
+	if _, err := actions.UpdateBookmark(client.Context(), byDefault, db.Values{"unread": false}, []string{}); err != nil {
 		t.Fatal(err)
 	}
-	again := mustSave(t, client, "https://example.com/a", actions.BookmarkChanges{})
+	again := mustSave(t, client, "https://example.com/a", nil)
 	if again.Unread || len(again.Tags) != 0 {
 		t.Errorf("saving again made it unread %t with the tags %q", again.Unread, again.TagNames())
 	}

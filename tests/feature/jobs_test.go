@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"go.laravel.com/db"
 	"go.laravel.com/httpclienttest"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
+	"go.laravel.com/queue"
 	"go.laravel.com/queuetest"
 
 	"app/actions"
@@ -35,7 +37,7 @@ func pngImage(extra ...byte) httpclienttest.Response {
 func titledBookmark(t *testing.T, client *laraveltest.Client, url, title string) models.Bookmark {
 	t.Helper()
 
-	return mustSave(t, client, url, actions.BookmarkChanges{Title: &title})
+	return mustSave(t, client, url, db.Values{"title": title})
 }
 
 func articlePage(t *testing.T) []byte {
@@ -112,7 +114,7 @@ func TestMetadataFillsWhatIsEmptyAndDownloadsTheImages(t *testing.T) {
 	saved := titledBookmark(t, client, "https://meta.example.com/post", "")
 	client.Travel(time.Hour)
 
-	client.Attempt(jobs.FetchMetadata{BookmarkID: saved.ID}).AssertSucceeded()
+	client.Attempt(jobs.FetchMetadata{Bookmark: saved}).AssertSucceeded()
 
 	bookmark := mustFind(t, client, saved.ID)
 	if bookmark.Title != "Fetched title" || bookmark.Description != "Fetched description" {
@@ -152,7 +154,7 @@ func TestMetadataKeepsWhatTheUserWrote(t *testing.T) {
 		Respond("*", httpclienttest.Status(404))
 	saved := titledBookmark(t, client, "https://keep.example.com/post", "My title")
 
-	client.Attempt(jobs.FetchMetadata{BookmarkID: saved.ID}).AssertSucceeded()
+	client.Attempt(jobs.FetchMetadata{Bookmark: saved}).AssertSucceeded()
 
 	bookmark := mustFind(t, client, saved.ID)
 	if bookmark.Title != "My title" || bookmark.Description != "Fetched description" {
@@ -168,7 +170,7 @@ func TestMetadataForAnAddressInsideTheNetworkFailsForGood(t *testing.T) {
 	sent := httpclienttest.New(client)
 	saved := titledBookmark(t, client, "http://192.168.1.10/admin", "Router")
 
-	result := client.Attempt(jobs.FetchMetadata{BookmarkID: saved.ID}).AssertFailed()
+	result := client.Attempt(jobs.FetchMetadata{Bookmark: saved}).AssertFailed()
 
 	if result.Retryable {
 		t.Error("the job would be tried again")
@@ -183,10 +185,19 @@ func TestJobsForADeletedBookmarkDoNothing(t *testing.T) {
 	client := tests.New(t)
 	sent := httpclienttest.New(client)
 
-	client.Attempt(jobs.FetchMetadata{BookmarkID: 999}).AssertSucceeded()
-	client.Attempt(jobs.CapturePage{BookmarkID: 999}).AssertSucceeded()
-	client.Attempt(jobs.ExtractReaderText{BookmarkID: 999}).AssertSucceeded()
-	client.Attempt(jobs.SaveToWayback{BookmarkID: 999}).AssertSucceeded()
+	deleted := models.Bookmark{ID: 999}
+
+	// The worker drops a job whose bookmark is gone, without running it.
+	for _, job := range []any{
+		jobs.FetchMetadata{Bookmark: deleted},
+		jobs.CapturePage{Bookmark: deleted},
+		jobs.ExtractReaderText{Bookmark: deleted},
+		jobs.SaveToWayback{Bookmark: deleted},
+	} {
+		if outcome := client.Attempt(job).Outcome; outcome != queue.MissingModels {
+			t.Errorf("%T %s, want it dropped for its missing bookmark", job, outcome)
+		}
+	}
 
 	sent.AssertNothingSent()
 	client.AssertDatabaseEmpty("reader_texts")
@@ -200,7 +211,7 @@ func TestACaptureBecomesAServerArchive(t *testing.T) {
 	saved := titledBookmark(t, client, "https://cap.example.com/page", "Page")
 	queued := queuetest.New(client)
 
-	client.Attempt(jobs.CapturePage{BookmarkID: saved.ID}).AssertSucceeded()
+	client.Attempt(jobs.CapturePage{Bookmark: saved}).AssertSucceeded()
 
 	archive, err := model.Query[models.Archive]().First(client.Context())
 	if err != nil {
@@ -213,7 +224,7 @@ func TestACaptureBecomesAServerArchive(t *testing.T) {
 		t.Errorf("the archive is %q, named %q", archive.ContentType, archive.DisplayName)
 	}
 	queued.AssertPushed(func(job queuetest.Job[jobs.ExtractReaderText]) bool {
-		return job.Job.BookmarkID == saved.ID
+		return job.Job.Bookmark.ID == saved.ID
 	})
 	contents, found, err := archivefiles.Read(client.Context(), archive.FileName)
 	if err != nil {
@@ -241,7 +252,7 @@ func TestAPageThatIsGoneIsNotCapturedAgain(t *testing.T) {
 	httpclienttest.New(client).Respond("gone.example.com/*", httpclienttest.Status(404))
 	saved := titledBookmark(t, client, "https://gone.example.com/page", "Page")
 
-	result := client.Attempt(jobs.CapturePage{BookmarkID: saved.ID}).AssertFailed()
+	result := client.Attempt(jobs.CapturePage{Bookmark: saved}).AssertFailed()
 
 	if result.Retryable {
 		t.Error("the job would be tried again")
@@ -258,7 +269,7 @@ func TestReaderTextIsExtractedStoredAndSearchable(t *testing.T) {
 	}
 	client.Travel(time.Hour)
 
-	client.Attempt(jobs.ExtractReaderText{BookmarkID: saved.ID}).AssertSucceeded()
+	client.Attempt(jobs.ExtractReaderText{Bookmark: saved}).AssertSucceeded()
 
 	text := readerTextOf(t, client, saved.ID)
 	if text.Status != models.ReaderOK || text.Error != "" {
@@ -288,7 +299,7 @@ func TestReaderTextIsExtractedStoredAndSearchable(t *testing.T) {
 	}
 
 	// Extracting again replaces the row.
-	client.Attempt(jobs.ExtractReaderText{BookmarkID: saved.ID}).AssertSucceeded()
+	client.Attempt(jobs.ExtractReaderText{Bookmark: saved}).AssertSucceeded()
 	client.AssertDatabaseCount("reader_texts", 1)
 }
 
@@ -297,7 +308,7 @@ func TestUnreadableArchivesAreRecordedAsFailed(t *testing.T) {
 	saved := titledBookmark(t, client, "https://example.com/post", "Post")
 	extensionArchive(t, client, saved, []byte(`<html><body><nav><a href="/">Home</a></nav></body></html>`))
 
-	client.Attempt(jobs.ExtractReaderText{BookmarkID: saved.ID}).AssertSucceeded()
+	client.Attempt(jobs.ExtractReaderText{Bookmark: saved}).AssertSucceeded()
 
 	text := readerTextOf(t, client, saved.ID)
 	if text.Status != models.ReaderFailed || text.Error != "no readable content" {
@@ -318,7 +329,7 @@ func TestABookmarkWithNothingReadableHasNoReaderText(t *testing.T) {
 		Contents:    []byte{1, 2, 3},
 	})
 
-	client.Attempt(jobs.ExtractReaderText{BookmarkID: saved.ID}).AssertSucceeded()
+	client.Attempt(jobs.ExtractReaderText{Bookmark: saved}).AssertSucceeded()
 
 	text := readerTextOf(t, client, saved.ID)
 	if text.Status != models.ReaderNone || text.ArchiveID != nil {
@@ -330,7 +341,7 @@ func TestSavingQueuesTheBackgroundWork(t *testing.T) {
 	client := tests.New(t)
 	queued := queuetest.New(client)
 
-	created, err := actions.SaveBookmark(client.Context(), "https://example.com/a", actions.BookmarkChanges{})
+	created, err := actions.SaveBookmark(client.Context(), "https://example.com/a", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,19 +349,19 @@ func TestSavingQueuesTheBackgroundWork(t *testing.T) {
 		t.Fatal("expected a new bookmark")
 	}
 	queued.AssertPushed(func(job queuetest.Job[jobs.FetchMetadata]) bool {
-		return job.Job.BookmarkID == created.Bookmark.ID
+		return job.Job.Bookmark.ID == created.Bookmark.ID
 	})
 	queued.AssertPushed(func(job queuetest.Job[jobs.CapturePage]) bool {
-		return job.Job.BookmarkID == created.Bookmark.ID
+		return job.Job.Bookmark.ID == created.Bookmark.ID
 	})
 	queued.AssertNotPushed[jobs.SaveToWayback]()
 
 	// An existing bookmark without an archive is captured, but its metadata is not fetched again.
-	mustSave(t, client, "https://example.com/a", actions.BookmarkChanges{})
+	mustSave(t, client, "https://example.com/a", nil)
 	queued.AssertPushedTimes[jobs.FetchMetadata](1)
 	queued.AssertPushedTimes[jobs.CapturePage](2)
 
-	_, err = actions.SaveBookmarkWith(client.Context(), "https://example.com/b", actions.BookmarkChanges{}, actions.CaptureNothing)
+	_, err = actions.SaveBookmarkWith(client.Context(), "https://example.com/b", nil, nil, actions.CaptureNothing)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,16 +372,16 @@ func TestSavingQueuesTheBackgroundWork(t *testing.T) {
 func TestANewBookmarkIsSavedToWaybackWhenTheSettingsSaySo(t *testing.T) {
 	client := tests.New(t)
 	queued := queuetest.New(client)
-	if _, err := actions.UpdateSettings(client.Context(), actions.SettingsChanges{WaybackEnabled: new(true)}); err != nil {
+	if _, err := actions.UpdateSettings(client.Context(), db.Values{"wayback_enabled": true}); err != nil {
 		t.Fatal(err)
 	}
 
-	created := mustSave(t, client, "https://example.com/a", actions.BookmarkChanges{})
-	mustSave(t, client, "https://example.com/a", actions.BookmarkChanges{})
+	created := mustSave(t, client, "https://example.com/a", nil)
+	mustSave(t, client, "https://example.com/a", nil)
 
 	queued.AssertPushedTimes[jobs.SaveToWayback](1)
 	queued.AssertPushed(func(job queuetest.Job[jobs.SaveToWayback]) bool {
-		return job.Job.BookmarkID == created.ID
+		return job.Job.Bookmark.ID == created.ID
 	})
 }
 
@@ -381,10 +392,10 @@ func TestAnArchivedBookmarkIsNotCapturedOnSave(t *testing.T) {
 
 	extensionArchive(t, client, saved, articlePage(t))
 	queued.AssertPushed(func(job queuetest.Job[jobs.ExtractReaderText]) bool {
-		return job.Job.BookmarkID == saved.ID
+		return job.Job.Bookmark.ID == saved.ID
 	})
 
-	mustSave(t, client, "https://example.com/a", actions.BookmarkChanges{})
+	mustSave(t, client, "https://example.com/a", nil)
 	queued.AssertNotPushed[jobs.CapturePage]()
 }
 
@@ -397,8 +408,8 @@ func TestAReplacedPreviewIsDeletedWithItsLastUser(t *testing.T) {
 		Respond("*", httpclienttest.Status(404))
 	one := titledBookmark(t, client, "https://one.example.com/", "")
 	two := titledBookmark(t, client, "https://two.example.com/", "")
-	client.Attempt(jobs.FetchMetadata{BookmarkID: one.ID}).AssertSucceeded()
-	client.Attempt(jobs.FetchMetadata{BookmarkID: two.ID}).AssertSucceeded()
+	client.Attempt(jobs.FetchMetadata{Bookmark: one}).AssertSucceeded()
+	client.Attempt(jobs.FetchMetadata{Bookmark: two}).AssertSucceeded()
 	preview := mustFind(t, client, one.ID).PreviewFile
 	if preview == nil {
 		t.Fatal("the bookmark has no preview")
@@ -426,16 +437,16 @@ func TestAReplacedPreviewIsDeletedWithItsLastUser(t *testing.T) {
 func TestMetadataLeavesTheImagesThatAreTurnedOff(t *testing.T) {
 	client := tests.New(t)
 	httpclienttest.New(client).Respond("quiet.example.com/*", httpclienttest.Text(fetchedHead))
-	_, err := actions.UpdateSettings(client.Context(), actions.SettingsChanges{
-		FaviconsEnabled: new(false),
-		PreviewsEnabled: new(false),
+	_, err := actions.UpdateSettings(client.Context(), db.Values{
+		"favicons_enabled": false,
+		"previews_enabled": false,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	saved := titledBookmark(t, client, "https://quiet.example.com/post", "")
 
-	client.Attempt(jobs.FetchMetadata{BookmarkID: saved.ID}).AssertSucceeded()
+	client.Attempt(jobs.FetchMetadata{Bookmark: saved}).AssertSucceeded()
 
 	bookmark := mustFind(t, client, saved.ID)
 	if bookmark.Title != "Fetched title" {
@@ -452,7 +463,7 @@ func TestTheWaybackSnapshotIsRemembered(t *testing.T) {
 	saved := titledBookmark(t, client, "https://example.com/kept", "Kept")
 	client.Travel(time.Hour)
 
-	client.Attempt(jobs.SaveToWayback{BookmarkID: saved.ID}).AssertSucceeded()
+	client.Attempt(jobs.SaveToWayback{Bookmark: saved}).AssertSucceeded()
 
 	bookmark := mustFind(t, client, saved.ID)
 	if bookmark.WebArchiveURL == nil {
@@ -472,7 +483,7 @@ func TestAWaybackSaveThatIsRefusedIsTriedAgain(t *testing.T) {
 	httpclienttest.New(client).Respond("web.archive.org/save/*", httpclienttest.Status(429))
 	saved := titledBookmark(t, client, "https://example.com/busy", "Busy")
 
-	result := client.Attempt(jobs.SaveToWayback{BookmarkID: saved.ID}).AssertFailed()
+	result := client.Attempt(jobs.SaveToWayback{Bookmark: saved}).AssertFailed()
 
 	if !result.Retryable {
 		t.Error("the job would not be tried again")

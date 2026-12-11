@@ -9,7 +9,6 @@ import (
 	"app/handlers/api/bookmarks"
 	"app/handlers/api/bulkactions"
 	"app/handlers/api/captures"
-	"app/handlers/api/netscapeexports"
 	"app/handlers/api/netscapeimports"
 	"app/handlers/api/readerextractions"
 	"app/handlers/api/readertexts"
@@ -17,6 +16,7 @@ import (
 	"app/handlers/api/savedsearchorders"
 	"app/handlers/api/settings"
 	"app/handlers/api/tags"
+	"app/handlers/netscapeexports"
 )
 
 func API(route *routing.Router, uploads web.Limits) {

@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"go.laravel.com/model"
+
+	"app/support/urls"
 )
 
 type Bookmark struct {
@@ -23,8 +25,9 @@ type Bookmark struct {
 	CreatedAt     time.Time    `json:"created_at"`
 	UpdatedAt     time.Time    `json:"updated_at"`
 
-	Tags     []Tag     `json:"tags,omitzero" model:"belongs_to_many"`
-	Archives []Archive `json:"archives,omitzero" model:"has_many"`
+	Tags       []Tag       `json:"tags,omitzero" model:"belongs_to_many"`
+	Archives   []Archive   `json:"archives,omitzero" model:"has_many"`
+	ReaderText *ReaderText `json:"reader_text,omitzero" model:"has_one"`
 }
 
 type Sort string
@@ -42,9 +45,16 @@ const (
 
 var Sorts = []Sort{AddedDesc, AddedAsc, ModifiedDesc, ModifiedAsc, TitleAsc, TitleDesc, Relevance}
 
-// Detailed loads what a bookmark is shown with: its tags and its archives.
+// Detailed loads what a bookmark is shown with: its tags and its archives, newest first.
 func Detailed(q *model.Builder[Bookmark]) *model.Builder[Bookmark] {
-	return q.With("tags", "archives")
+	return q.With("tags").WithQuery("archives", NewestFirst)
+}
+
+// SavedAs is the bookmark of url, however the URL is written.
+func SavedAs(url string) func(*model.Builder[Bookmark]) *model.Builder[Bookmark] {
+	return func(q *model.Builder[Bookmark]) *model.Builder[Bookmark] {
+		return q.WhereEq("url_normalized", urls.Normalize(url))
+	}
 }
 
 // Sorted orders a list of bookmarks, with the id as a tie-breaker so pages are stable.

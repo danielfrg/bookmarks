@@ -7,12 +7,10 @@ import (
 	"context"
 	"errors"
 	"io"
-	"math"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -157,7 +155,8 @@ func redirects(allowPrivate bool) func(req *http.Request, via []*http.Request) e
 	}
 }
 
-// hostIsPublic checks an address written in the URL; names are checked when they are connected to.
+// hostIsPublic checks an address written in the URL. Anything else is a name for the resolver,
+// 2130706433 and 0x7f.1 included, and what it resolves to is checked when it is connected to.
 func hostIsPublic(u *url.URL) bool {
 	host := u.Hostname()
 	if host == "" {
@@ -166,66 +165,8 @@ func hostIsPublic(u *url.URL) bool {
 	if address, err := netip.ParseAddr(host); err == nil {
 		return IsPublic(address)
 	}
-	// Browsers and resolvers also read 2130706433, 0x7f.1 and 0177.0.0.1 as IPv4 addresses.
-	if address, numeric := legacyIPv4(host); numeric {
-		return address.IsValid() && IsPublic(address)
-	}
 
 	return !strings.EqualFold(host, "localhost")
-}
-
-// legacyIPv4 reads host the way inet_aton does: one to four numbers, each decimal, octal (0) or
-// hexadecimal (0x), the last one filling the remaining bytes. numeric reports whether host is
-// such a form at all (its last part is a number); the address is invalid when it does not fit.
-func legacyIPv4(host string) (address netip.Addr, numeric bool) {
-	parts := strings.Split(strings.TrimSuffix(host, "."), ".")
-	if _, ok := legacyNumber(parts[len(parts)-1]); !ok {
-		return netip.Addr{}, false
-	}
-	if len(parts) > 4 {
-		return netip.Addr{}, true
-	}
-
-	var value uint64
-	for i, part := range parts {
-		number, ok := legacyNumber(part)
-		last := i == len(parts)-1
-		switch {
-		case !ok, !last && number > 255:
-			return netip.Addr{}, true
-		case last:
-			if number >= uint64(1)<<(8*(4-i)) {
-				return netip.Addr{}, true
-			}
-			value |= number
-		default:
-			value |= number << (8 * (3 - i))
-		}
-	}
-
-	return netip.AddrFrom4([4]byte{byte(value >> 24), byte(value >> 16), byte(value >> 8), byte(value)}), true
-}
-
-// legacyNumber reads one part of such an address. A number too large to hold still counts as
-// one, so the host is refused rather than read as a name.
-func legacyNumber(part string) (uint64, bool) {
-	base := 10
-	switch {
-	case strings.HasPrefix(part, "0x"), strings.HasPrefix(part, "0X"):
-		part, base = part[2:], 16
-		if part == "" {
-			return 0, true
-		}
-	case len(part) > 1 && part[0] == '0':
-		part, base = part[1:], 8
-	}
-
-	number, err := strconv.ParseUint(part, base, 64)
-	if errors.Is(err, strconv.ErrRange) {
-		return math.MaxUint64, true
-	}
-
-	return number, err == nil
 }
 
 // IsPublic reports whether address is a globally routable unicast address.

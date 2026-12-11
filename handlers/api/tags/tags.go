@@ -34,12 +34,11 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	renamed, err := actions.RenameTag(r, tag, name)
+	tag, err = actions.RenameTag(r, tag, name)
 	if err != nil {
 		return web.Fail(err)
 	}
-	tag, err = model.Query[models.Tag]().WithCount("bookmarks").Find(r, renamed.ID)
-	if err != nil {
+	if err := model.LoadCount(r, &tag, "bookmarks"); err != nil {
 		return web.Fail(err)
 	}
 

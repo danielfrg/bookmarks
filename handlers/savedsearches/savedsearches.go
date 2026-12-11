@@ -8,15 +8,15 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
-	apisavedsearches "app/handlers/api/savedsearches"
 	"app/http/requests"
+	"app/http/resources"
 	"app/models"
 )
 
 func Index(r *web.Request) *web.Response {
 	head.Merge(r, head.Head{Title: "Saved searches"})
 
-	savedSearches, err := apisavedsearches.InOrder(r)
+	savedSearches, err := model.Query[models.SavedSearch]().Scope(models.InListOrder).Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -30,7 +30,7 @@ func Index(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("SavedSearches/Index", inertia.Props{
-		"saved_searches": savedSearches,
+		"saved_searches": resources.NewSavedSearches(savedSearches),
 		"tag_names":      tagNames,
 	})
 }

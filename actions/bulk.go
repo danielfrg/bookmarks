@@ -77,38 +77,28 @@ func RunBulkAction(ctx context.Context, selection BulkSelection, action BulkActi
 }
 
 func applyBulkAction(ctx context.Context, bookmark models.Bookmark, action BulkAction) error {
-	var changes BookmarkChanges
+	var err error
 
 	switch action.Kind {
 	case BulkDelete:
-		return DeleteBookmark(ctx, bookmark)
+		err = DeleteBookmark(ctx, bookmark)
 	case BulkRefreshMetadata:
-		_, err := queue.Dispatch(ctx, jobs.FetchMetadata{BookmarkID: bookmark.ID})
-
-		return err
+		_, err = queue.Dispatch(ctx, jobs.FetchMetadata{Bookmark: bookmark})
 	case BulkCapture:
-		_, err := queue.Dispatch(ctx, jobs.CapturePage{BookmarkID: bookmark.ID})
-
-		return err
+		_, err = queue.Dispatch(ctx, jobs.CapturePage{Bookmark: bookmark})
 	case BulkExtract:
-		_, err := queue.Dispatch(ctx, jobs.ExtractReaderText{BookmarkID: bookmark.ID})
-
-		return err
+		_, err = queue.Dispatch(ctx, jobs.ExtractReaderText{Bookmark: bookmark})
 	case BulkMarkRead:
-		changes.Unread = new(false)
+		_, err = UpdateBookmark(ctx, bookmark, db.Values{"unread": false}, nil)
 	case BulkMarkUnread:
-		changes.Unread = new(true)
+		_, err = UpdateBookmark(ctx, bookmark, db.Values{"unread": true}, nil)
 	case BulkTag:
-		tags := append(bookmark.TagNames(), action.Tags...)
-		changes.Tags = &tags
+		_, err = UpdateBookmark(ctx, bookmark, nil, append(bookmark.TagNames(), action.Tags...))
 	case BulkUntag:
-		tags := slices.DeleteFunc(bookmark.TagNames(), func(name string) bool {
+		_, err = UpdateBookmark(ctx, bookmark, nil, slices.DeleteFunc(bookmark.TagNames(), func(name string) bool {
 			return slices.Contains(action.Tags, name)
-		})
-		changes.Tags = &tags
+		}))
 	}
-
-	_, err := UpdateBookmark(ctx, bookmark, nil, changes)
 
 	return err
 }

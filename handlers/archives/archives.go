@@ -6,7 +6,6 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
-	"app/handlers/bookmarks"
 	"app/http/requests"
 	"app/models"
 )
@@ -16,7 +15,7 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	list, err := bookmarks.ListQueryFrom(r)
+	list, err := requests.ListQueryFrom(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -41,7 +40,7 @@ func Destroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	list, err := bookmarks.ListQueryFrom(r)
+	list, err := requests.ListQueryFrom(r)
 	if err != nil {
 		return web.Fail(err)
 	}

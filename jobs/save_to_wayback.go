@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"go.laravel.com/db"
-	"go.laravel.com/model"
 	"go.laravel.com/queue"
 
 	"app/models"
@@ -20,7 +19,7 @@ const wayback = "https://web.archive.org"
 
 // SaveToWayback asks the Wayback Machine to save the bookmark's page, and remembers the snapshot's address.
 type SaveToWayback struct {
-	BookmarkID int64 `json:"bookmark_id"`
+	Bookmark models.Bookmark `json:"bookmark" queue:"model"`
 }
 
 func (SaveToWayback) JobOptions() queue.Options {
@@ -32,13 +31,7 @@ func (SaveToWayback) JobOptions() queue.Options {
 }
 
 func (j SaveToWayback) Handle(ctx context.Context) error {
-	bookmark, err := model.Find[models.Bookmark](ctx, j.BookmarkID)
-	if db.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
+	bookmark := j.Bookmark
 
 	saved, err := services.From(ctx).Fetcher.Get(ctx, wayback+"/save/"+bookmark.URL, 1<<20)
 	if errors.Is(err, fetch.ErrBlockedAddress) {

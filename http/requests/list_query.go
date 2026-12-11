@@ -1,14 +1,11 @@
-package bookmarks
+package requests
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"strconv"
 	"strings"
 
-	"go.laravel.com/db"
-	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -49,9 +46,6 @@ func (q *ListQuery) Rules() validation.Rules {
 	)
 }
 
-// ErrSavedSearchGone means a list URL names a saved search that no longer exists.
-var ErrSavedSearchGone = errors.New("the saved search no longer exists")
-
 // ListQueryFrom reads the list's state from the request's URL. A parameter that cannot be read
 // keeps its default.
 func ListQueryFrom(r *web.Request) (ListQuery, error) {
@@ -62,24 +56,13 @@ func ListQueryFrom(r *web.Request) (ListQuery, error) {
 }
 
 // Search is the search this state asks for: its text, its saved search and its unread filter.
-// It fails with ErrSavedSearchGone, or with a *search.InvalidQuery when the text cannot be read.
+// It fails with a not-found error when the saved search no longer exists, or with a
+// *search.InvalidQuery when the text cannot be read.
 func (q ListQuery) Search(ctx context.Context) (search.Search, error) {
-	var saved query.Expr
-	if q.Saved != nil {
-		savedSearch, err := model.Find[models.SavedSearch](ctx, *q.Saved)
-		if db.IsNotFound(err) {
-			return search.Search{}, ErrSavedSearchGone
-		}
-		if err != nil {
-			return search.Search{}, err
-		}
-
-		// It was valid when saved, so a rule that no longer parses is our bug.
-		if saved, err = savedSearch.Expr(); err != nil {
-			return search.Search{}, err
-		}
+	saved, err := models.SavedSearchRules(ctx, q.Saved)
+	if err != nil {
+		return search.Search{}, err
 	}
-
 	expr, err := search.Parse(q.Q)
 	if err != nil {
 		return search.Search{}, err
@@ -108,12 +91,12 @@ func (q ListQuery) Redirect() *web.Response {
 	return web.Redirect("/" + q.queryString())
 }
 
-func (q ListQuery) isAdding() bool {
+func (q ListQuery) IsAdding() bool {
 	return q.New != nil || q.URL != nil
 }
 
-func (q ListQuery) filters() filters {
-	return filters{Q: q.Q, Filter: q.Filter, Sort: q.Sort, Page: q.Page, Saved: q.Saved}
+func (q ListQuery) Filters() ListFilters {
+	return ListFilters{Q: q.Q, Filter: q.Filter, Sort: q.Sort, Page: q.Page, Saved: q.Saved}
 }
 
 // The query string for this state ("?..." or ""), defaults omitted.
@@ -144,7 +127,7 @@ func (q ListQuery) queryString() string {
 	addID("view", q.View)
 	addID("edit", q.Edit)
 	addID("read", q.Read)
-	if q.isAdding() {
+	if q.IsAdding() {
 		add("new", "1")
 	}
 	if q.URL != nil {
@@ -161,7 +144,7 @@ func (q ListQuery) queryString() string {
 	return "?" + strings.Join(pairs, "&")
 }
 
-type filters struct {
+type ListFilters struct {
 	Q      string      `json:"q"`
 	Filter Filter      `json:"filter"`
 	Sort   models.Sort `json:"sort"`

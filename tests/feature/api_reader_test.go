@@ -54,10 +54,10 @@ func TestCaptureAndExtractionAreRequestedAndRunLater(t *testing.T) {
 	queued := queuetest.New(client)
 
 	api.PostJSON(fmt.Sprintf("/api/bookmarks/%d/capture", id), nil).AssertStatus(202)
-	queued.AssertPushed(bookmarkJob(id, func(job jobs.CapturePage) int64 { return job.BookmarkID }))
+	queued.AssertPushed(bookmarkJob(id, func(job jobs.CapturePage) int64 { return job.Bookmark.ID }))
 
 	api.PostJSON(fmt.Sprintf("/api/bookmarks/%d/reader/extract", id), nil).AssertStatus(202)
-	queued.AssertPushed(bookmarkJob(id, func(job jobs.ExtractReaderText) int64 { return job.BookmarkID }))
+	queued.AssertPushed(bookmarkJob(id, func(job jobs.ExtractReaderText) int64 { return job.Bookmark.ID }))
 
 	api.PostJSON("/api/bookmarks/999/capture", nil).AssertNotFound()
 	api.PostJSON("/api/bookmarks/999/reader/extract", nil).AssertNotFound()
@@ -82,7 +82,7 @@ func TestReaderTextIsReadInPages(t *testing.T) {
 	api.GetJSON(bookmarkPath(id)).AssertJSON(object{"reader_status": "none"})
 
 	api.Upload(archivesPath(id), nil, articleArchive(t)).AssertCreated()
-	client.Attempt(jobs.ExtractReaderText{BookmarkID: id}).AssertSucceeded()
+	client.Attempt(jobs.ExtractReaderText{Bookmark: mustFind(t, client, id)}).AssertSucceeded()
 
 	api.GetJSON(bookmarkPath(id)).AssertJSON(object{"reader_status": "ok"})
 	whole := api.GetJSON(path).AssertOK().JSON[object]()
@@ -136,9 +136,9 @@ func TestBulkActionsQueueBackgroundWork(t *testing.T) {
 			AssertJSON(object{"affected": 1})
 	}
 
-	queued.AssertPushed(bookmarkJob(id, func(job jobs.FetchMetadata) int64 { return job.BookmarkID }))
-	queued.AssertPushed(bookmarkJob(id, func(job jobs.CapturePage) int64 { return job.BookmarkID }))
-	queued.AssertPushed(bookmarkJob(id, func(job jobs.ExtractReaderText) int64 { return job.BookmarkID }))
+	queued.AssertPushed(bookmarkJob(id, func(job jobs.FetchMetadata) int64 { return job.Bookmark.ID }))
+	queued.AssertPushed(bookmarkJob(id, func(job jobs.CapturePage) int64 { return job.Bookmark.ID }))
+	queued.AssertPushed(bookmarkJob(id, func(job jobs.ExtractReaderText) int64 { return job.Bookmark.ID }))
 }
 
 func TestTheWebUIRequestsTheSameWork(t *testing.T) {
@@ -165,7 +165,7 @@ func TestTheReaderPageGetsTheText(t *testing.T) {
 	client, api := newAPI(t)
 	id := readerBookmark(api)
 	api.Upload(archivesPath(id), nil, articleArchive(t)).AssertCreated()
-	client.Attempt(jobs.ExtractReaderText{BookmarkID: id}).AssertSucceeded()
+	client.Attempt(jobs.ExtractReaderText{Bookmark: mustFind(t, client, id)}).AssertSucceeded()
 
 	client.Get(fmt.Sprintf("/?read=%d", id)).
 		AssertOK().

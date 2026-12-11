@@ -6,6 +6,8 @@ import (
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+
+	"app/support/autotags"
 )
 
 const DefaultItemsPerPage = 30
@@ -46,4 +48,9 @@ func CurrentSettings(ctx context.Context) (Settings, error) {
 	)
 
 	return settings, err
+}
+
+// AutoTagsFor is the tags the auto-tagging rules add to a new bookmark of url.
+func (s Settings) AutoTagsFor(url string) []string {
+	return NormalizeTagNames(autotags.Tags(s.AutoTagRules, url)...)
 }
