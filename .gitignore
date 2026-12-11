@@ -3,7 +3,6 @@
 .env
 .env.backup
 .env.production
-/.cargo/config.local.toml
 /.codex
 /.cursor/
 /.idea
@@ -11,13 +10,14 @@
 /.vite
 /.vscode
 /.zed
+/app
+/app.exe
 /bootstrap/ssr
 /node_modules
 /public/build
 /public/hot
 /public/preferences.js
-/storage/framework/sessions/
-/target
+/storage/framework/
 Thumbs.db
 
 # Chrome extension

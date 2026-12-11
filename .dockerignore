@@ -1,11 +1,11 @@
 .git
 .github
 .agents
-.cargo/config.local.toml
 docs/
 extension/
 tests/
-target/
+app
+app.exe
 **/node_modules
 public/build/
 public/hot

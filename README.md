@@ -6,7 +6,7 @@ A bookmark manager.
   (SingleFile-style) as you see it.
 - Every archive gets a stored reader-text version, indexed for full-text search.
 - REST API and an MCP (`/mcp`) endpoint, so agents can search and read your bookmarks.
-- One container with a single Rust binary; SQLite database.
+- One container with a single Go binary; SQLite database.
 - Inspired by [Linkding](https://linkding.link/) and basically a port from Python + Django to Go + Svelte (~10x less memory used!).
 
 **Personal project**: This is completely vibe coded for my own personal use. I won't be accepting feature requests or PRs. You're welcome to fork it and make it your own.
@@ -41,10 +41,10 @@ Published images support Linux AMD64 and ARM64. `latest` tracks `main`.
 ### Standalone
 
 Build it (see [Build](#build)) and run it from the project directory, which holds the
-`public/` and `resources/views/` folders the binary reads:
+`public/` and `storage/` folders the binary reads and writes:
 
 ```sh
-./target/release/bookmarks start
+./app start
 ```
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Settings are environment variables or
@@ -115,10 +115,10 @@ that matter when running the app. The defaults in the last column are the image'
 | Name | Default | In the image | Meaning |
 | --- | --- | --- | --- |
 | `APP_URL` | `http://localhost:8000` | set it | Public address of the app. In production only this host, its subdomains and localhost are answered |
-| `APP_KEY` | none | set it | Secret for cookies and sessions, from `bookmarks key:generate --show` |
+| `APP_KEY` | none | set it | Secret for cookies and sessions, from `./app key:generate --show` |
 | `APP_ENV` | `local` | `production` | `production` turns on host checks and hides error details |
 | `SERVER_HOST`, `SERVER_PORT` | `127.0.0.1`, `8000` | `0.0.0.0`, `8080` | Address to listen on |
-| `DATABASE_URL` | `sqlite://storage/app/database.sqlite?...` | `sqlite:///data/database.sqlite?...` | The SQLite database. Keep `journal_mode=delete` on network storage |
+| `DATABASE_URL` | `sqlite:storage/app/database.sqlite` | `sqlite:///data/database.sqlite` | The SQLite database: a path relative to the project directory, or `sqlite:///absolute/path`. It never uses WAL, so it is safe on network storage |
 | `BOOKMARKS_DATA_DIR` | `storage/app/data` | `/data` | Where archives, favicons and previews are kept |
 | `BOOKMARKS_TRUSTED_HOSTS` | unset | unset | Other comma-separated hostnames the app is reached at. MCP does not answer on them |
 | `BOOKMARKS_MCP_ALLOWED_HOSTS` | unset | unset | Extra comma-separated hostnames the MCP endpoint accepts (localhost is always allowed) |
@@ -131,13 +131,16 @@ follows the host rule above, so a probe by IP address must send the app's `Host`
 
 ## Development
 
-Requires Rust, Node, pnpm.
+Requires Go, Node, pnpm.
 
 ```sh
 pnpm install
+cp .env.example .env # first time only
+laravel key:generate # first time only
+laravel migrate      # first time, and after adding a migration
 pnpm dev             # app server, queue worker and Vite dev server
-cargo test           # tests
-cargo clippy --all-targets
+go test ./...        # tests
+go vet ./...
 pnpm check           # frontend lint and format
 pnpm types:check     # frontend type checks
 pnpm test            # frontend unit tests
@@ -149,7 +152,7 @@ The design system is synced from the shared design system and is never edited by
 
 ```sh
 pnpm build           # frontend assets
-cargo build --release
+go build -o app .    # the binary
 
 just image           # the container image
 just smoke           # run the image and check it end to end
