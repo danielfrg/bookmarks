@@ -9,7 +9,7 @@ install:
 
 # App server, queue worker and Vite dev server, restarting on changes
 dev:
-    pnpm dev
+    laravel dev
 
 # Format the Go and frontend code
 fmt:

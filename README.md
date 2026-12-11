@@ -135,6 +135,9 @@ Requires Go, Node, pnpm.
 
 ```sh
 pnpm install
+cp .env.example .env # first time only
+laravel key:generate # first time only
+laravel migrate      # first time, and after adding a migration
 pnpm dev             # app server, queue worker and Vite dev server
 go test ./...        # tests
 go vet ./...
