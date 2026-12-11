@@ -94,8 +94,8 @@ jobs:
                   registry: ghcr.io
                   username: ${{ github.actor }}
                   password: ${{ secrets.GITHUB_TOKEN }}
-            # Each platform is built on its own kind of machine: compiling Rust under emulation
-            # takes far too long. The smoke job's cache makes this a rebuild of nothing.
+            # Each platform is built on the kind of machine that smoke-tested it, so the smoke job's
+            # cache makes this a rebuild of nothing.
             - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
               if: steps.ref.outputs.current == 'true'
               with:

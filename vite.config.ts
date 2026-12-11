@@ -13,7 +13,6 @@ export default defineConfig({
             'public/**',
             'bootstrap/ssr/**',
             'storage/**',
-            'target/**',
             'extension/**',
             'resources/js/design-system/**',
             // node:test's `test()` returns a promise nothing awaits.
@@ -31,7 +30,7 @@ export default defineConfig({
         laravel({
             input: 'resources/js/app.ts',
             refresh: ['resources/views/**'],
-            // The Rust server uses HTTP by default.
+            // The app server uses HTTP by default.
             detectTls: false,
         }),
         inertia(),
@@ -50,7 +49,7 @@ export default defineConfig({
     resolve: { alias: { '@': fileURLToPath(new URL('./resources/js', import.meta.url)) } },
     server: {
         host: 'localhost',
-        // The app writes to storage/ and Cargo to target/: neither is a change to the frontend.
-        watch: { ignored: ['**/storage/**', '**/target/**'] },
+        // The app writes to storage/, which is never a change to the frontend.
+        watch: { ignored: ['**/storage/**'] },
     },
 });

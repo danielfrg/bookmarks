@@ -11,24 +11,24 @@ install:
 dev:
     pnpm dev
 
-# Format the Rust and frontend code
+# Format the Go and frontend code
 fmt:
-    cargo fmt
+    gofmt -w .
     pnpm check:fix
 
 # Everything: format, lint, tests and type checks
 check:
-    cargo fmt --check
-    cargo clippy --all-targets -- -D warnings
-    cargo test
+    test -z "$(gofmt -l .)"
+    go vet ./...
+    go test ./...
     pnpm check
     pnpm types:check
     pnpm test
 
-# Build the frontend assets and the release binary
+# Build the frontend assets and the binary
 build: install
     pnpm build
-    cargo build --release
+    go build -o app .
 
 # Build the container image
 image:

@@ -9,25 +9,23 @@ COPY resources/ ./resources/
 COPY public/ ./public/
 RUN pnpm build && test -s public/build/manifest.json
 
-FROM rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS build
+# Go compiles for the target platform on the build machine, so nothing here runs under emulation.
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
 WORKDIR /src
-# The dependencies first, against an empty app, so a change to the app does not rebuild them.
-COPY Cargo.toml Cargo.lock build.rs ./
-RUN mkdir -p src database/migrations database/schema \
-    && echo 'fn main() {}' > src/main.rs \
-    && touch src/lib.rs \
-    && cargo build --release --locked \
-    && rm -rf src
-COPY src/ ./src/
-COPY database/ ./database/
-RUN touch src/main.rs src/lib.rs && cargo build --release --locked
-RUN mkdir -p /out/app/resources /out/data \
-    && cp target/release/bookmarks /out/app/bookmarks \
+# The modules first, so a change to the app does not download them again.
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG TARGETOS TARGETARCH
+# The SQLite driver is pure Go, so the binary is static and needs nothing from the base image.
+RUN mkdir -p /out/app /out/data \
+    && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+       go build -trimpath -ldflags='-s -w' -o /out/app/bookmarks . \
     && chmod 700 /out/data
-COPY resources/views/ /out/app/resources/views/
+# The views are inside the binary; the built frontend is read from public/ next to it.
 COPY --from=frontend /src/public/ /out/app/public/
 
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=build /out/app/ /app/
 COPY --from=build --chown=65532:65532 /out/data/ /data/
 ARG VCS_REF
@@ -41,7 +39,7 @@ ENV APP_ENV=production \
     LOG_CHANNEL=stderr \
     SERVER_HOST=0.0.0.0 \
     SERVER_PORT=8080 \
-    DATABASE_URL="sqlite:///data/database.sqlite?mode=rwc&journal_mode=delete&busy_timeout=5000" \
+    DATABASE_URL=sqlite:///data/database.sqlite \
     SESSION_DRIVER=database \
     CACHE_STORE=database \
     QUEUE_CONNECTION=database \
